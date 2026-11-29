@@ -4,14 +4,14 @@
 
 {% block content %}
 
-    <div class="center-message">
-        <form method='post' class="myform-color" style="width: 50%;">
+    <section class="form-page">
+        <h1 class="form-page__title">Новая группа</h1>
+        <form method='post' class="app-form">
             {% csrf_token %}
-            {#        {{ form.as_p }}#}
             {% bootstrap_form form %}
             <button type='submit' class="btn btn-primary btn-lg" value='submit'>Сохранить изменения</button>
         </form>
-    </div>
+    </section>
 
 
 {% endblock %}

@@ -1,5 +1,11 @@
 from asgiref.sync import async_to_sync, iscoroutinefunction, sync_to_async
 from django.shortcuts import render
+from django.contrib.auth import logout
+from django.http import JsonResponse
+from django.http import HttpResponse
+from django.core.cache import cache
+import time
+from fine.throttle import allow
 
 from fine.cache_utils import (
     CACHE_HEADER,
@@ -10,6 +16,65 @@ from fine.cache_utils import (
 )
 from fine.services import queries
 from fine.views import get_context
+
+
+def rate_limit_middleware(get_response):
+    """Application request limit from NF_Sec_2/NF_Sec_3 (60 per 60 seconds)."""
+    def key_for(request):
+        if request.user.is_authenticated:
+            subject = f"user:{request.user.pk}"
+        else:
+            subject = f"ip:{request.META.get('REMOTE_ADDR', 'unknown')}"
+        return f"rate:{subject}"
+
+    def rejected(request):
+        if request.path.startswith("/api/"):
+            return JsonResponse({"error": {"code": "rate_limited", "message": "Слишком много запросов"}}, status=429)
+        return HttpResponse("Слишком много запросов", status=429)
+
+    def allowed(request):
+        if request.path.startswith(("/fine/static/", "/media/")):
+            return True
+        return allow(key_for(request))
+
+    if iscoroutinefunction(get_response):
+        async def middleware(request):
+            if not await sync_to_async(allowed, thread_sensitive=True)(request):
+                return rejected(request)
+            return await get_response(request)
+        return middleware
+
+    def middleware(request):
+        if not allowed(request):
+            return rejected(request)
+        return get_response(request)
+    return middleware
+
+
+def blocked_user_middleware(get_response):
+    """Reject blocked accounts and sessions revoked by moderation."""
+    if iscoroutinefunction(get_response):
+        async def middleware(request):
+            user = await sync_to_async(queries.resolve_request_user, thread_sensitive=True)(request)
+            if user.is_authenticated:
+                stored_version = request.session.get("session_version", user.session_version)
+                if user.is_blocked or stored_version != user.session_version:
+                    await sync_to_async(logout, thread_sensitive=True)(request)
+                    if request.path.startswith("/api/"):
+                        return JsonResponse({"error": {"code": "account_blocked", "message": "Сеанс завершён модератором"}}, status=403)
+            return await get_response(request)
+        return middleware
+
+    def middleware(request):
+        user = queries.resolve_request_user(request)
+        if user.is_authenticated:
+            stored_version = request.session.get("session_version", user.session_version)
+            if user.is_blocked or stored_version != user.session_version:
+                logout(request)
+                if request.path.startswith("/api/"):
+                    return JsonResponse({"error": {"code": "account_blocked", "message": "Сеанс завершён модератором"}}, status=403)
+        return get_response(request)
+    return middleware
 
 
 def endpoint_cache_middleware(get_response):

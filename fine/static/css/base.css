@@ -589,3 +589,21 @@ textarea:focus {
         top: 10px;
     }
 }
+
+.feed-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    align-items: end;
+    margin-bottom: 18px;
+}
+
+.feed-filters label { display: grid; gap: 4px; min-width: 0; }
+.feed-filters input, .feed-filters select { width: 100%; max-width: 100%; }
+
+@media (max-width: 420px) {
+    html, body { max-width: 100%; overflow-x: hidden; }
+    .mycontainer, .top-shell { width: 100%; padding-inline: 8px; }
+    .feed-filters { grid-template-columns: 1fr; }
+    .event, .card, img { max-width: 100%; }
+}

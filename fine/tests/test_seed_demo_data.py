@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 
-from fine.models import Event, Friends, Report, UserGroups, UserRecommendation, UserSettings
+from fine.models import Event, EventParticipation, Friends, Report, UserGroups, UserSettings
 
 
 class SeedDemoDataCommandTestCase(TestCase):
@@ -16,7 +16,7 @@ class SeedDemoDataCommandTestCase(TestCase):
         self.assertEqual(Report.objects.count(), 5)
         self.assertEqual(Friends.objects.count(), 5)
         self.assertEqual(UserGroups.objects.count(), 5)
-        self.assertEqual(UserRecommendation.objects.count(), 5)
+        self.assertGreaterEqual(EventParticipation.objects.count(), 5)
 
         first_user = user_model.objects.get(username="demo_user_0001")
         self.assertTrue(first_user.check_password("demo-test-pass"))
@@ -36,4 +36,4 @@ class SeedDemoDataCommandTestCase(TestCase):
         self.assertEqual(Report.objects.count(), 3)
         self.assertEqual(Friends.objects.count(), 3)
         self.assertEqual(UserGroups.objects.count(), 3)
-        self.assertEqual(UserRecommendation.objects.count(), 3)
+        self.assertGreaterEqual(EventParticipation.objects.count(), 3)

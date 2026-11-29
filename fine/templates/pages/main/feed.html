@@ -1,63 +1,63 @@
 {% extends 'base/base.html' %}
-
-{% load bootstrap5 %}
-{% load static %}
+{% load static l10n %}
 
 {% block extra_css %}
-    <link rel="stylesheet" href="{% static 'css/cards.css' %}?v=20260414a"/>
-    <link rel="stylesheet" href="{% static 'css/index.css' %}?v=20260414a"/>
+<script src="https://api-maps.yandex.ru/2.1/?apikey={{ yandex_maps_api_key }}&lang=ru_RU"></script>
+<link rel="stylesheet" href="{% static 'css/cards.css' %}"/>
+<link rel="stylesheet" href="{% static 'css/index.css' %}"/>
 {% endblock %}
 
 {% block content %}
-    <h3>Персональная лента рекомендаций</h3>
+<section class="form-page form-page--wide">
+<h2 class="form-page__title">Мероприятия рядом</h2>
+{% if feed.error %}<p role="alert">{{ feed.error }}</p>{% endif %}
+<p class="form-page__intro">Выберите точку поиска на карте, найдите адрес или используйте геолокацию.</p>
 
-    <form method="post">
-        {% csrf_token %}
-        <p>
-            <select style="color: #000000;" name="entertainment_type" class="form-control form-control-sm">
-                <option style="color: #000000;" value="-1">Все рекомендации</option>
-                <option style="color: #000000;" value="0">Спортивные мероприятия</option>
-                <option style="color: #000000;" value="1">Встречи / сходки</option>
-                <option style="color: #000000;" value="2">Видеоигры</option>
-                <option style="color: #000000;" value="3">Развлечения</option>
-            </select>
-        </p>
-        <input class="btn btn-warning" type="submit" value="Фильтровать">
-    </form>
+<form method="get" class="feed-filters" id="feed-form">
+    <input name="lat" id="feed-lat" type="hidden" value="{{ feed.lat|default_if_none:''|unlocalize }}">
+    <input name="lon" id="feed-lon" type="hidden" value="{{ feed.lon|default_if_none:''|unlocalize }}">
+    <div class="map-picker feed-filters__wide">
+        <label for="feed-address">Адрес точки поиска</label>
+        <input id="feed-address" class="form-control" type="text" placeholder="Например, Москва, Тверская улица, 1" autocomplete="street-address">
+        <div class="map-picker__actions"><button type="button" class="btn btn-outline-primary" id="feed-search-address">Найти адрес</button><button type="button" class="btn btn-outline-secondary" id="feed-use-location">Моё местоположение</button></div>
+        <p id="feed-map-status" class="map-picker__status" role="status">Укажите точку поиска на карте.</p>
+        <div id="feed-map" class="map-picker__canvas" aria-label="Карта выбора точки поиска"></div>
+    </div>
+    <label>Радиус, км <input name="radius_km" type="number" min="1" max="100" value="{{ feed.radius_km }}" required></label>
+    <label>Категория
+        <select name="entertainment_type">
+            <option value="-1">Все</option><option value="0">Спорт</option><option value="1">Музыка</option>
+            <option value="2">Игры</option><option value="3">Другое</option>
+            <option value="4">Образование</option><option value="5">Кино</option><option value="6">Искусство</option>
+        </select>
+    </label>
+    <label>Формат <select name="format"><option value="">Все</option><option value="1">Открытое</option><option value="0">Закрытое</option></select></label>
+    <label>С даты <input name="date_from" type="date" value="{{ request.GET.date_from }}"></label>
+    <label>По дату <input name="date_to" type="date" value="{{ request.GET.date_to }}"></label>
+    <label>Сортировка
+        <select name="sort">
+            <option value="date" {% if feed.sort == 'date' %}selected{% endif %}>По дате</option>
+            <option value="distance" {% if feed.sort == 'distance' %}selected{% endif %}>По расстоянию</option>
+            <option value="participants" {% if feed.sort == 'participants' %}selected{% endif %}>По участникам</option>
+        </select>
+    </label>
+    <button class="btn btn-primary" type="submit">Показать</button>
+</form>
+</section>
 
-    <hr>
-
-    {% if recommendations %}
-        <h5>Найдено рекомендаций: {{ recommendations_size }}</h5>
-        <div class="events-around">
-            {% for recommendation in recommendations %}
-                <div class="event">
-                    <img src="{% static 'images/default.png' %}" alt="event">
-                    <ul class="list-group list-group-flush">
-                        <li class="list-group-item"><h3>{{ recommendation.event.name }}</h3></li>
-                        <li class="list-group-item">
-                            <h6>
-                                {{ recommendation.event.author.first_name }} {{ recommendation.event.author.last_name }}
-                                <a href="{% url 'profile' code=recommendation.event.author.id %}" class="card-link">
-                                    @{{ recommendation.event.author.username }}
-                                </a>
-                            </h6>
-                        </li>
-                    </ul>
-                    <ul class="list-group list-group-flush">
-                        <li class="list-group-item"
-                            style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                            {{ recommendation.event.description|truncatechars:60 }}
-                        </li>
-                        <li class="list-group-item">Рейтинг: {{ recommendation.score|floatformat:2 }}</li>
-                    </ul>
-                    <a class="event-button" href="{% url 'event' event_id=recommendation.event.id %}">Подробнее</a>
-                </div>
-            {% endfor %}
-        </div>
-    {% else %}
-        <h4>Пока нет рекомендаций. Запусти их генерацию и обнови страницу.</h4>
-    {% endif %}
+<p>Найдено: {{ events|length }}</p>
+<div class="events-around">
+{% for event in events %}
+    <article class="event">
+        {% if event.cover %}<img src="{{ event.cover.url }}" alt="Обложка {{ event.name }}">{% else %}<img src="{% static 'images/default.png' %}" alt="Обложка отсутствует">{% endif %}
+        <h3>{{ event.name }}</h3>
+        <p>{{ event.start_day }} · {{ event.distance_km }} км · участников: {{ event.feed_participant_count }}</p>
+        <p>{{ event.description|truncatechars:100 }}</p>
+        <a class="event-button" href="{% url 'event' event_id=event.id %}">Подробнее</a>
+    </article>
+{% empty %}
+    <p>Мероприятия не найдены</p>
+{% endfor %}
+</div>
 {% endblock %}
-
-
+{% block extra_js %}<script src="{% static 'js/feed_map.js' %}?v=20261129c"></script>{% endblock %}

@@ -9,7 +9,7 @@
 
 {% block content %}
 
-    <form method="post" class="myform-color" action="{% url 'search_friends' %}">
+    <form method="post" class="app-form form-page" action="{% url 'search_friends' %}">
         {% csrf_token %}
         {% bootstrap_form form %}
         <button type="submit" class="btn btn-primary float-right btn-block">Поиск</button>

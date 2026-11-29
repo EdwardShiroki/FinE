@@ -7,7 +7,7 @@
 {% endblock %}
 
 {% block content %}
-    <form method="post" action="{% url 'remove_from_the_group'  group_id %}">
+    <form method="post" class="app-form form-page" action="{% url 'remove_from_the_group'  group_id %}">
         {% csrf_token %}
         {% bootstrap_form form %}
         <button type="submit" class="btn btn-primary float-right btn-block">Поиск</button>

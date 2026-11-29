@@ -3,18 +3,13 @@
 {% load bootstrap5 %}
 {% block content %}
 
-    <div class="row mt=5">
-        <h1 class="mt-5">Создание Аккаунта</h1>
-        <hr>
-        <p>Пожалуйста, для создания аккаунта заполните форму ниже:</p>
-        <div class="row mt-3">
-            <div class="col">
-                <form method="post" class="myform-color" action="{% url 'register' %}">
+    <section class="form-page">
+        <h1 class="form-page__title">Создание аккаунта</h1>
+        <p class="form-page__intro">Заполните данные для регистрации.</p>
+                <form method="post" class="app-form" action="{% url 'register' %}">
                     {% csrf_token %}
                     {% bootstrap_form form %}
-                    <button type="submit" class="btn btn-primary float-right btn-block">Зарегистрироваться</button>
+                    <button type="submit" class="btn btn-primary">Зарегистрироваться</button>
                 </form>
-            </div>
-        </div>
-    </div>
+    </section>
 {% endblock %}

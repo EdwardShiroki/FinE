@@ -15,6 +15,7 @@ from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import register
 from django.urls import reverse
+from django.utils import timezone
 from django.utils._os import safe_join
 
 from fine.cache_utils import (
@@ -32,7 +33,7 @@ from fine.forms import (
     SearchFriends,
     VerifyReportForm,
 )
-from fine.models import Event, Report, User, UserGroups
+from fine.models import Event, Notification, Report, User, UserGroups
 from fine.services import queries
 
 EVENT_CACHE_ROUTES = (
@@ -102,7 +103,6 @@ def normalize_page_name(value: str):
         "Wellcome": "Главная",
         "Error": "Ошибка",
         "Р СљР ВµР Р…РЎР‹": "Мероприятия",
-        "Р В Р ВµР С”Р С•Р СР ВµР Р…Р Т‘Р В°РЎвЂ Р С‘Р С‘": "Рекомендации",
         "Р В Р ВµР С–Р С‘РЎРѓРЎвЂљРЎР‚Р В°РЎвЂ Р С‘РЎРЏ": "Регистрация",
         "Р РЋР С•Р В·Р Т‘Р В°Р Р…Р С‘Р Вµ Р СР ВµРЎР‚Р С•Р С—РЎР‚Р С‘РЎРЏРЎвЂљР С‘РЎРЏ": "Создание мероприятия",
         "Р В Р ВµР Т‘Р В°Р С”РЎвЂљР С‘РЎР‚Р С•Р Р†Р В°Р Р…Р С‘Р Вµ Р СР ВµРЎР‚Р С•Р С—РЎР‚Р С‘РЎРЏРЎвЂљР С‘РЎРЏ": "Редактирование мероприятия",
@@ -162,11 +162,12 @@ def get_context(request: HttpRequest | None = None, page_name: str = "", active:
         data["menu"]["left"]["authorized"] = [
             {"url_name": reverse("index"), "name": "Главная страница"},
             {"url_name": reverse("menu"), "name": "Меню"},
-            {"url_name": reverse("feed"), "name": "Рекомендации"},
+            {"url_name": reverse("feed"), "name": "Лента событий"},
             {"url_name": reverse("friends"), "name": "Друзья"},
             {"url_name": reverse("search_friends"), "name": "Найти друга"},
         ]
         data["menu"]["right"]["authorized"] = [
+            {"url_name": reverse("notifications"), "name": "Уведомления"},
             {
                 "url_name": reverse("unverifed_reports")
                 if request.user.is_superuser
@@ -260,13 +261,28 @@ async def login_page(request: HttpRequest):
         "name": "Войти",
     }
 
+    from django.core.cache import cache
+    from fine.throttle import allow
+    attempt_key = f"login-attempt:{request.META.get('REMOTE_ADDR', 'unknown')}:{request.POST.get('username', '').strip().casefold()}"
+    blocked_key = attempt_key.replace('login-attempt:', 'login-block:', 1)
+    if request.method == 'POST' and await sync_to_async(cache.get)(blocked_key):
+        return HttpResponse('Слишком много попыток входа. Повторите через 15 минут.', status=429)
     form = AuthenticationForm(request=request, data=request.POST or None)
     if request.method == "POST" and await _async_form_is_valid(form):
         user = form.get_user()
+        if user.is_blocked:
+            await _add_error_message(request, "Учётная запись заблокирована")
+            context["form"] = form
+            context["next"] = next_url
+            return await _async_render(request, "registration/login.html", context, status=403)
         await sync_to_async(auth_login, thread_sensitive=True)(request, user)
+        await sync_to_async(cache.delete)(attempt_key)
+        request.session["session_version"] = user.session_version
         await sync_to_async(sync_session_cache_scope, thread_sensitive=True)(request, user)
         return await _async_redirect(next_url or settings.LOGIN_REDIRECT_URL)
 
+    if request.method == 'POST' and not await sync_to_async(allow)(attempt_key, 9, 300):
+        await sync_to_async(cache.set)(blocked_key, True, 900)
     context["form"] = form
     context["next"] = next_url
     return await _async_render(request, "registration/login.html", context)
@@ -334,14 +350,36 @@ async def feed_page(request: HttpRequest):
     if auth_redirect:
         return auth_redirect
 
-    context = get_context(request, "Рекомендации", reverse("feed"))
-    recommendations, recommendations_size = await queries.get_recommendations_data(
-        request.user,
-        request.POST.get("entertainment_type") if request.method == "POST" else None,
-    )
-    context["recommendations"] = recommendations
-    context["recommendations_size"] = recommendations_size
+    context = get_context(request, "Лента событий", reverse("feed"))
+    from fine.models import UserSettings
+    preferences, _ = await UserSettings.objects.aget_or_create(user=request.user)
+    params = request.GET.copy()
+    if 'lat' not in params and preferences.search_latitude is not None:
+        params['lat'] = str(preferences.search_latitude)
+        params['lon'] = str(preferences.search_longitude)
+        params['radius_km'] = str(preferences.search_radius_km)
+    events, feed = await queries.get_feed_data(params)
+    if 'lat' in request.GET and 'error' not in feed:
+        preferences.search_latitude = feed['lat']
+        preferences.search_longitude = feed['lon']
+        preferences.search_radius_km = feed['radius_km']
+        await preferences.asave(update_fields=['search_latitude', 'search_longitude', 'search_radius_km'])
+    context["events"] = events
+    context["feed"] = feed
     return await _async_render(request, "pages/main/feed.html", context)
+
+
+async def notifications_page(request: HttpRequest):
+    auth_redirect = await _require_login(request)
+    if auth_redirect:
+        return auth_redirect
+    if request.method == "POST" and request.POST.get("notification_id"):
+        await Notification.objects.filter(
+            id=request.POST["notification_id"], recipient=request.user, read_at__isnull=True
+        ).aupdate(read_at=timezone.now())
+    context = get_context(request, "Уведомления", reverse("notifications"))
+    context["notifications"] = [item async for item in request.user.notifications.order_by("-created_at")[:100]]
+    return await _async_render(request, "pages/main/notifications.html", context)
 
 
 async def registration_page(request: HttpRequest):
@@ -355,7 +393,7 @@ async def registration_page(request: HttpRequest):
                 username=form.cleaned_data["username"],
                 password=make_password(form.cleaned_data["password2"]),
                 first_name=form.cleaned_data["first_name"],
-                last_name=form.cleaned_data["last_name"],
+                last_name='',
                 email=form.cleaned_data["email"],
             )
             return await _async_redirect("/")
@@ -372,7 +410,7 @@ async def event_create_page(request: HttpRequest):
 
     context = get_context(request, "Создание мероприятия")
     context["today"] = str(datetime.today().date())
-    form = CreateEvent(request.POST or None)
+    form = CreateEvent(request.POST or None, request.FILES or None)
 
     if request.method == "POST":
         if await _async_form_is_valid(form):
@@ -401,9 +439,11 @@ async def event_edit_page(request: HttpRequest, event_id: int):
         raise Http404 from exc
 
     context = get_context(request, "Редактирование мероприятия")
+    if event.author_id != request.user.id or event.is_deleted or event.effective_starts_at <= timezone.now():
+        raise Http404
     context["event_id"] = event_id
     context["event"] = event
-    form = CreateEvent(request.POST or None, instance=event)
+    form = CreateEvent(request.POST or None, request.FILES or None, instance=event)
 
     if request.method == "POST" and await _async_form_is_valid(form):
         context["event"] = await queries.update_event_from_form(event_id, form)
@@ -483,7 +523,7 @@ async def edit_page(request: HttpRequest):
         if await _async_form_is_valid(form):
             await _async_form_save(form)
             await _invalidate_cache("profile", "edition_about")
-        return await _async_redirect(f"/profile/{request.user.id}")
+            return await _async_redirect(f"/profile/{request.user.id}")
 
     context["form"] = form
     return await _async_render(request, "pages/profile/edit_about.html", context)
@@ -601,6 +641,8 @@ async def group_page(request: HttpRequest, group_id: int):
         return await _async_redirect("/groups/")
 
     if request.POST.get("del") == "del":
+        if group.founder_id != request.user.id:
+            return HttpResponse('Удалить группу может только владелец', status=403)
         await queries.delete_group(group)
         await _invalidate_cache(*GROUP_CACHE_ROUTES)
         return await _async_redirect("/groups/")

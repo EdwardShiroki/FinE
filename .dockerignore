@@ -9,3 +9,4 @@ dist/
 docs/_build/
 fine-docs-html.zip
 *.log
+backups/

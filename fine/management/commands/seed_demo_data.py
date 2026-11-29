@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from fine.models import Event, Friends, Report, UserGroups, UserRecommendation, UserSettings
+from fine.models import Event, EventParticipation, Friends, Report, UserGroups, UserSettings
 
 DEMO_USERNAME_PREFIX = "demo_user_"
 DEMO_EMAIL_DOMAIN = "fine-demo.local"
@@ -111,9 +111,8 @@ class Command(BaseCommand):
             self._create_friendships(users, count)
             groups = self._create_groups(users, count)
             self._create_group_memberships(users, groups, rng)
-            self._create_recommendations(users, events, count, rng)
 
-        self.stdout.write(self.style.SUCCESS(f"Created {count} rows for each demo model"))
+        self.stdout.write(self.style.SUCCESS(f"Created {count} demo users, events and related rows"))
         self.stdout.write(f"Demo users password: {password}")
 
     def _clear_existing_demo_data(self, user_model):
@@ -174,7 +173,7 @@ class Command(BaseCommand):
                     description=(
                         f"Тестовое мероприятие в Санкт-Петербурге. "
                         f"Район: {location.district}. "
-                        f"Подходит для проверки ленты, карты и рекомендаций."
+                        f"Подходит для проверки геоленты, карты и фильтров."
                     ),
                     author=users[index % len(users)],
                     entertainment_type=entertainment_type,
@@ -189,7 +188,9 @@ class Command(BaseCommand):
     def _create_event_memberships(self, users, events, rng):
         through_model = Event.members.through
         memberships = []
+        participations = []
         for index, event in enumerate(events):
+            participations.append(EventParticipation(event=event, user_id=event.author_id, status=EventParticipation.Status.ORGANIZER))
             available_members = [user for user in users if user.id != event.author_id]
             target_members_count = min(3, len(available_members))
             if not target_members_count:
@@ -199,8 +200,10 @@ class Command(BaseCommand):
                 memberships.append(
                     through_model(event_id=event.id, user_id=member.id)
                 )
+                participations.append(EventParticipation(event=event, user=member, status=EventParticipation.Status.JOINED))
 
         through_model.objects.bulk_create(memberships, batch_size=1000)
+        EventParticipation.objects.bulk_create(participations, batch_size=1000)
 
     def _create_reports(self, users, count, rng):
         now = timezone.now()
@@ -263,25 +266,3 @@ class Command(BaseCommand):
                 memberships.append(through_model(usergroups_id=group.id, user_id=member_id))
 
         through_model.objects.bulk_create(memberships, batch_size=1000)
-
-    def _create_recommendations(self, users, events, count, rng):
-        recommendations = []
-        total_events = len(events)
-        generated_at = timezone.now()
-        for index in range(count):
-            user = users[index % len(users)]
-            event = events[(index + 17) % total_events]
-            if event.author_id == user.id:
-                event = events[(index + 18) % total_events]
-
-            recommendations.append(
-                UserRecommendation(
-                    user=user,
-                    event=event,
-                    score=round(rng.uniform(3.5, 9.9), 2),
-                    rank=1,
-                    generated_at=generated_at,
-                )
-            )
-
-        UserRecommendation.objects.bulk_create(recommendations, batch_size=500)

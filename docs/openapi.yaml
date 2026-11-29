@@ -1,0 +1,66 @@
+openapi: 3.0.3
+info:
+  title: FinE API
+  version: 1.0.0
+  description: JSON contracts implemented from HLD section 6.
+servers:
+  - url: http://127.0.0.1:8000/api
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+paths:
+  /auth/register:
+    post: {summary: Register, responses: {'201': {description: Created}, '400': {description: Validation error}}}
+  /auth/login:
+    post: {summary: Login, responses: {'200': {description: Authenticated}, '401': {description: Invalid credentials}}}
+  /auth/logout:
+    post: {summary: Logout, security: [{sessionAuth: []}], responses: {'204': {description: Logged out}}}
+  /profile/me:
+    get: {summary: Own profile, security: [{sessionAuth: []}], responses: {'200': {description: Profile}}}
+    patch: {summary: Update display name, security: [{sessionAuth: []}], responses: {'200': {description: Updated}}}
+  /feed:
+    get:
+      summary: Geographic event feed
+      parameters:
+        - {in: query, name: lat, required: true, schema: {type: number}}
+        - {in: query, name: lon, required: true, schema: {type: number}}
+        - {in: query, name: radius_km, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {in: query, name: sort, schema: {type: string, enum: [date, distance, participants]}}
+      responses: {'200': {description: Event page}}
+  /events:
+    post: {summary: Create event, security: [{sessionAuth: []}], responses: {'201': {description: Created}}}
+  /events/{event_id}:
+    parameters: [{in: path, name: event_id, required: true, schema: {type: integer}}]
+    get: {summary: Event details, responses: {'200': {description: Event}}}
+    patch: {summary: Edit event, security: [{sessionAuth: []}], responses: {'200': {description: Updated}}}
+    delete: {summary: Soft-delete event, security: [{sessionAuth: []}], responses: {'204': {description: Deleted}}}
+  /events/{event_id}/join:
+    post: {summary: Join event, security: [{sessionAuth: []}], responses: {'200': {description: Joined}}}
+  /events/{event_id}/leave:
+    post: {summary: Leave event, security: [{sessionAuth: []}], responses: {'200': {description: Left}}}
+  /users/search:
+    get: {summary: Search users, security: [{sessionAuth: []}], responses: {'200': {description: Results}}}
+  /friend-requests:
+    post: {summary: Send friend request, security: [{sessionAuth: []}], responses: {'201': {description: Created}}}
+  /groups:
+    get: {summary: List groups, security: [{sessionAuth: []}], responses: {'200': {description: Groups}}}
+    post: {summary: Create group, security: [{sessionAuth: []}], responses: {'201': {description: Created}}}
+  /notifications:
+    get: {summary: List notifications, security: [{sessionAuth: []}], responses: {'200': {description: Notifications}}}
+  /reports:
+    post: {summary: Submit report, security: [{sessionAuth: []}], responses: {'201': {description: Created}}}
+  /moderation/reports:
+    get: {summary: Moderation queue, security: [{sessionAuth: []}], responses: {'200': {description: Reports}, '403': {description: Forbidden}}}

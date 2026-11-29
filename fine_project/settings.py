@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/4.1/ref/settings/
 
 import os
 import sys
+import importlib.util
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,15 +21,15 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # See https://docs.djangoproject.com/en/4.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-@9b_x4t*d+ck!d9zgo%fr^-(l$!)6-@bnka(&#ex83%xpc!g6s'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-fine-secret-key')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = not bool(os.environ.get("debug", True) == "False")
 # DEBUG = False
 
-DB_NAME = os.environ.get("DB_NAME", "mydb")
-DB_USER = os.environ.get("DB_USER", "chudo")
-DB_PASSWORD = os.environ.get("DB_PASSWORD", "password")
+DB_NAME = os.environ.get("DB_NAME", "fine")
+DB_USER = os.environ.get("DB_USER", "fine")
+DB_PASSWORD = os.environ.get("DB_PASSWORD", "fine")
 DB_HOST = os.environ.get("DB_HOST", "db")
 DB_PORT = os.environ.get("DB_PORT", "5432")
 
@@ -41,7 +42,7 @@ ALLOWED_HOSTS = [
 
 YANDEX_MAPS_API_KEY = os.environ.get(
     "YANDEX_MAPS_API_KEY",
-    "dc4352c9-0493-41e0-83f1-e73b3ef4740b",
+    "0f6abef0-52ba-4aee-9b8b-7e4ee031755a",
 )
 
 CSRF_TRUSTED_ORIGINS = [
@@ -58,7 +59,6 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'bootstrap5',
     'fine',
     # 'debug_toolbar',
 ]
@@ -70,11 +70,16 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'fine.middleware.blocked_user_middleware',
+    'fine.middleware.rate_limit_middleware',
     'fine.middleware.endpoint_cache_middleware',
     'fine.middleware.async_not_found_page_middleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+if importlib.util.find_spec("whitenoise"):
+    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
 
 INTERNAL_IPS = [
     '127.0.0.1',
@@ -168,6 +173,13 @@ DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
 AUTH_USER_MODEL = 'fine.User'
 
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+
 
 def env_int(name, default):
     return int(os.environ.get(name, default))
@@ -176,7 +188,7 @@ def env_int(name, default):
 IS_TEST_RUN = "test" in sys.argv
 CACHE_REDIS_URL = os.environ.get("CACHE_REDIS_URL", "redis://redis:6379/1")
 
-if IS_TEST_RUN:
+if IS_TEST_RUN or not importlib.util.find_spec("django_redis"):
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -214,7 +226,8 @@ ENDPOINT_CACHE_TIMEOUTS = {
     "login": env_int("CACHE_TTL_LOGIN", 30),
     "logout": env_int("CACHE_TTL_LOGOUT", 0),
     "menu": env_int("CACHE_TTL_MENU", 30),
-    "feed": env_int("CACHE_TTL_FEED", 30),
+    "feed": 0,  # The rendered page depends on saved search-point preferences.
+    "notifications": env_int("CACHE_TTL_NOTIFICATIONS", 0),
     "event_create": env_int("CACHE_TTL_EVENT_CREATE", 15),
     "event_edit": env_int("CACHE_TTL_EVENT_EDIT", 15),
     "event_commit": env_int("CACHE_TTL_EVENT_COMMIT", 0),
@@ -242,11 +255,12 @@ ENDPOINT_CACHE_NAMESPACES = {
     "index": ("events",),
     "profile": ("profiles", "events", "friends"),
     "menu": ("events",),
-    "feed": ("events", "recommendations"),
+    "feed": ("events",),
+    "notifications": ("notifications",),
     "event_create": ("events",),
     "event_edit": ("events",),
-    "event_commit": ("events", "recommendations"),
-    "event_group_commit": ("events", "groups", "recommendations"),
+    "event_commit": ("events",),
+    "event_group_commit": ("events", "groups"),
     "edition_about": ("profiles",),
     "event": ("events", "friends"),
     "friends": ("friends",),

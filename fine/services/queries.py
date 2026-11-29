@@ -2,8 +2,23 @@ from asgiref.sync import sync_to_async
 from django.db.models import Q
 from django.utils import timezone
 
-from fine.models import Event, Friends, Report, User, UserGroups, UserRecommendation
-from fine.services.recommendations import agenerate_for_user
+import math
+
+from fine.models import Event, EventParticipation, Friends, Report, User, UserGroups, GroupInvitation, GroupEventInvite
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+
+
+def accept_friend(user, relation_id):
+    with transaction.atomic():
+        relation = Friends.objects.select_for_update().get(pk=relation_id, to_user=user, waiting=True)
+        ids = [user.pk, relation.from_user_id]
+        list(User.objects.select_for_update().filter(pk__in=ids).order_by('pk'))
+        if any(Friends.objects.filter(from_user_id=pk, waiting=False).count() >= 200 for pk in ids):
+            raise PermissionDenied('Достигнут лимит 200 друзей')
+        relation.waiting = False
+        relation.save(update_fields=['waiting'])
+        Friends.objects.update_or_create(from_user=user, to_user_id=relation.from_user_id, defaults={'waiting': False})
 
 
 async def _alist(queryset):
@@ -78,35 +93,88 @@ async def serialize_events_for_map(events):
     ]
 
 
-async def get_recommendations_data(user, entertainment_type=None):
-    recommendations_qs = UserRecommendation.objects.filter(user=user)
-    if not await recommendations_qs.aexists():
-        await agenerate_for_user(user)
-        recommendations_qs = UserRecommendation.objects.filter(user=user)
+async def get_feed_data(params):
+    """Non-personalized geographic event feed from F_Feed_1–F_Feed_20."""
+    try:
+        latitude = float(params.get("lat", ''))
+        longitude = float(params.get("lon", ''))
+        radius = int(params.get("radius_km", 10))
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180 and 1 <= radius <= 100):
+            raise ValueError
+    except (TypeError, ValueError):
+        return [], {'radius_km': 10, 'sort': 'date', 'error': 'Выберите точку поиска и радиус 1–100 км'}
 
-    recommendations_qs = recommendations_qs.select_related("event", "event__author").order_by("rank")
-    if entertainment_type and entertainment_type != "-1":
-        recommendations_qs = recommendations_qs.filter(
-            event__entertainment_type=entertainment_type
-        )
+    queryset = Event.objects.filter(
+        status=True,
+        deleted_at__isnull=True,
+        start_day__gte=timezone.localdate(),
+    ).select_related("author")
+    if params.get("entertainment_type") not in (None, "", "-1"):
+        if params['entertainment_type'] not in {str(v) for v in range(7)}:
+            return [], {'error': 'Неизвестная категория'}
+        queryset = queryset.filter(entertainment_type=params["entertainment_type"])
+    from django.utils.dateparse import parse_date
+    try:
+        dates = [parse_date(params.get(key, '')) for key in ('date_from', 'date_to')]
+        if any(params.get(key) and not value for key, value in zip(('date_from', 'date_to'), dates)):
+            raise ValueError
+        if all(dates) and not 0 <= (dates[1] - dates[0]).days <= 365:
+            raise ValueError
+    except ValueError:
+        return [], {'error': 'Некорректный диапазон дат'}
+    if params.get('format') in ('0', '1'):
+        queryset = queryset.filter(type=params['format'])
+    if params.get("date_from"):
+        queryset = queryset.filter(start_day__gte=params["date_from"])
+    if params.get("date_to"):
+        queryset = queryset.filter(start_day__lte=params["date_to"])
 
-    recommendations = await _alist(recommendations_qs)
-    return recommendations, len(recommendations)
+    events = []
+    async for event in queryset:
+        if event.effective_starts_at <= timezone.now():
+            continue
+        if event.latitude is None or event.longitude is None:
+            continue
+        p1, p2 = math.radians(latitude), math.radians(event.latitude)
+        dp = math.radians(event.latitude - latitude)
+        dl = math.radians(event.longitude - longitude)
+        value = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+        distance = 6371.0088 * 2 * math.atan2(math.sqrt(value), math.sqrt(1 - value))
+        if distance <= radius:
+            event.distance_km = round(distance, 1)
+            event.feed_participant_count = await event.participations.filter(status__in=("JOINED", "ORGANIZER")).acount()
+            events.append(event)
+
+    ordering = params.get("sort", "date")
+    if ordering == "distance":
+        events.sort(key=lambda item: (item.distance_km, item.effective_starts_at, item.name))
+    elif ordering == "participants":
+        events.sort(key=lambda item: (-item.feed_participant_count, item.effective_starts_at, item.name))
+    else:
+        events.sort(key=lambda item: (item.effective_starts_at, item.name))
+    return events, {"lat": latitude, "lon": longitude, "radius_km": radius, "sort": ordering}
 
 
 async def create_event_from_form(user, form):
-    return await Event.objects.acreate(
+    event = await Event.objects.acreate(
         name=form.cleaned_data["name"],
         type=form.cleaned_data["type"],
         address=form.cleaned_data["address"],
         start_day=form.cleaned_data["start_day"],
         finish_day=form.cleaned_data["finish_day"],
+        starts_at=form.cleaned_data['starts_at'],
+        ends_at=form.cleaned_data['ends_at'],
         description=form.cleaned_data["description"],
         author=user,
         entertainment_type=form.cleaned_data["entertainment_type"],
         latitude=form.cleaned_data.get("latitude"),
         longitude=form.cleaned_data.get("longitude"),
+        cover=form.cleaned_data.get("cover"),
     )
+    await EventParticipation.objects.acreate(
+        event=event, user=user, status=EventParticipation.Status.ORGANIZER
+    )
+    return event
 
 
 async def get_event_for_edit(event_id):
@@ -120,16 +188,26 @@ async def update_event_from_form(event_id, form):
         address=form.cleaned_data["address"],
         start_day=form.cleaned_data["start_day"],
         finish_day=form.cleaned_data["finish_day"],
+        starts_at=form.cleaned_data['starts_at'],
+        ends_at=form.cleaned_data['ends_at'],
         description=form.cleaned_data["description"],
         entertainment_type=form.cleaned_data["entertainment_type"],
         latitude=form.cleaned_data.get("latitude"),
         longitude=form.cleaned_data.get("longitude"),
+        cover=form.cleaned_data.get("cover"),
     )
     return await get_event_for_edit(event_id)
 
 
 async def add_user_to_event(user, event_id):
-    event = await Event.objects.aget(pk=event_id)
+    event = await Event.objects.aget(pk=event_id, status=True, deleted_at__isnull=True)
+    if user.id == event.author_id:
+        return event
+    if event.effective_starts_at <= timezone.now():
+        raise PermissionDenied('Мероприятие уже началось')
+    if event.type == Event.Type.CLOSE and not await event.participations.filter(user=user, status__in=['INVITED', 'JOINED']).aexists():
+        raise PermissionDenied('Нужно приглашение')
+    await EventParticipation.objects.aupdate_or_create(event=event, user=user, defaults={'status': 'JOINED'})
     await _aadd(user.event_members, event)
     return event
 
@@ -141,8 +219,7 @@ async def add_group_members_to_event(user, event_id, group_id):
     if user != event.author or user != group.founder:
         return None
 
-    async for member in group.members.all():
-        await _aadd(member.event_members, event)
+    await GroupEventInvite.objects.aget_or_create(event=event, group=group, defaults={'author': user})
 
     return event
 
@@ -186,7 +263,7 @@ async def apply_profile_friend_action(current_user, code, action):
     target_user = await User.objects.aget(id=code)
 
     if action == "friend_button":
-        await Friends.objects.acreate(from_user=current_user, to_user=target_user, waiting=True)
+        await create_friend_request(current_user, target_user.pk)
         return
 
     if action == "del_request":
@@ -202,15 +279,12 @@ async def apply_profile_friend_action(current_user, code, action):
         return
 
     if action == "acp_friend":
-        await Friends.objects.acreate(to_user=target_user, from_user=current_user, waiting=False)
-        await Friends.objects.filter(
-            to_user=current_user,
-            from_user=target_user,
-        ).aupdate(waiting=False)
+        relation = await Friends.objects.aget(to_user=current_user, from_user=target_user, waiting=True)
+        await sync_to_async(accept_friend, thread_sensitive=True)(current_user, relation.pk)
 
 
 async def get_event_page_data(current_user, event_id):
-    event = await Event.objects.select_related("author").aget(id=event_id)
+    event = await Event.objects.select_related("author").aget(id=event_id, status=True, deleted_at__isnull=True)
     people = await _alist(User.objects.filter(event_members__id=event_id))
     friend_ids = [
         relation.from_user_id
@@ -222,6 +296,9 @@ async def get_event_page_data(current_user, event_id):
 
 async def leave_event(user, event_id):
     event = await Event.objects.aget(id=event_id)
+    if user.id == event.author_id or event.effective_starts_at <= timezone.now():
+        raise PermissionDenied('Выход недоступен')
+    await EventParticipation.objects.filter(user=user, event=event).adelete()
     await _aremove(user.event_members, event)
 
 
@@ -240,30 +317,24 @@ async def get_friends_page_data(user):
 async def apply_friends_action(user, post_data):
     cancel_to_request = post_data.get("cancel_to_request")
     if cancel_to_request:
-        relation = await Friends.objects.aget(id=cancel_to_request)
+        relation = await Friends.objects.aget(id=cancel_to_request, from_user=user, waiting=True)
         await _adelete(relation)
         return
 
     accept_from_request = post_data.get("accept_from_request")
     if accept_from_request:
-        relation = await Friends.objects.select_related("from_user").aget(id=accept_from_request)
-        await Friends.objects.acreate(
-            to_user=relation.from_user,
-            from_user=user,
-            waiting=False,
-        )
-        await Friends.objects.filter(id=accept_from_request).aupdate(waiting=False)
+        await sync_to_async(accept_friend, thread_sensitive=True)(user, accept_from_request)
         return
 
     cancel_from_request = post_data.get("cancel_from_request")
     if cancel_from_request:
-        relation = await Friends.objects.aget(id=cancel_from_request)
+        relation = await Friends.objects.aget(id=cancel_from_request, to_user=user, waiting=True)
         await _adelete(relation)
         return
 
     delete_friend = post_data.get("del_friend")
     if delete_friend:
-        relation = await Friends.objects.aget(id=delete_friend)
+        relation = await Friends.objects.filter(Q(from_user=user) | Q(to_user=user)).aget(id=delete_friend, waiting=False)
         await Friends.objects.filter(
             Q(to_user=relation.to_user, from_user=relation.from_user)
             | Q(to_user=relation.from_user, from_user=relation.to_user)
@@ -271,11 +342,13 @@ async def apply_friends_action(user, post_data):
 
 
 async def create_group_from_form(user, form):
-    return await UserGroups.objects.acreate(
-        title=form.cleaned_data["title"],
-        description=form.cleaned_data["description"],
-        founder=user,
-    )
+    def create():
+        with transaction.atomic():
+            User.objects.select_for_update().get(pk=user.pk)
+            if UserGroups.objects.filter(Q(founder=user) | Q(members=user), deleted_at__isnull=True).distinct().count() >= 20:
+                raise PermissionDenied('Достигнут лимит 20 групп')
+            return UserGroups.objects.create(title=form.cleaned_data['title'], description=form.cleaned_data['description'], founder=user)
+    return await sync_to_async(create, thread_sensitive=True)()
 
 
 async def get_groups_page_data(user, action, event_id=None):
@@ -305,6 +378,8 @@ async def delete_group(group):
 
 
 async def remove_user_from_group(user, group):
+    if group.founder_id == user.id:
+        raise PermissionDenied('Владелец не может выйти из группы')
     await _aremove(user.members, group)
 
 
@@ -328,13 +403,15 @@ async def get_search_friends_data(user, search_value=None):
             | Q(username__icontains=search_value)
         )
 
-    users = await _alist(queryset.order_by("username"))
+    users = await _alist(queryset.order_by("username")[:20])
     return users, len(users)
 
 
 async def create_friend_request(user, friend_id):
     target_user = await User.objects.aget(id=friend_id)
-    await Friends.objects.acreate(from_user=user, to_user=target_user, waiting=True)
+    if user.id == target_user.id:
+        raise PermissionDenied('Нельзя добавить себя')
+    await Friends.objects.aget_or_create(from_user=user, to_user=target_user, defaults={'waiting': True})
 
 
 async def get_add_to_group_data(user, group_id, search_value=None):
@@ -361,7 +438,9 @@ async def get_add_to_group_data(user, group_id, search_value=None):
 
 async def invite_user_to_group(_current_user, group, invite_user_id):
     invited_user = await User.objects.aget(id=invite_user_id)
-    await _aadd(invited_user.members, group)
+    if group.founder_id != _current_user.id or not await Friends.objects.filter(from_user=_current_user, to_user=invited_user, waiting=False).aexists():
+        raise PermissionDenied('Приглашать может только владелец и только друзей')
+    await GroupInvitation.objects.aget_or_create(group=group, invitee=invited_user, defaults={'inviter': _current_user})
 
 
 async def get_remove_from_group_data(user, group_id, search_value=None):

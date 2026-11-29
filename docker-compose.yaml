@@ -1,106 +1,68 @@
 services:
-  registry:
-    image: registry:2
-    hostname: registry
-    volumes:
-      - registry_data:/var/lib/registry
-
-  image-publisher:
-    image: gcr.io/kaniko-project/executor:v1.23.2-debug
-    hostname: image-publisher
-    entrypoint: ["/busybox/sh"]
-    depends_on:
-      - registry
-    volumes:
-      - ./:/workspace:ro
-    command:
-      - -ec
-      - >
-        until wget -q -O /dev/null http://registry:5000/v2/; do sleep 2; done;
-        /kaniko/executor
-        --context=dir:///workspace
-        --dockerfile=/workspace/Dockerfile
-        --destination=registry:5000/fine-backend:latest
-        --insecure
-        --skip-tls-verify
-        --cache=true
-        --cache-repo=registry:5000/fine-backend/cache
-    restart: "no"
-
-  k3s:
-    image: rancher/k3s:v1.29.4-k3s1
-    hostname: k3s
-    privileged: true
-    command:
-      - server
-      - --disable
-      - traefik
-      - --disable
-      - servicelb
-      - --tls-san
-      - k3s
+  db:
+    image: postgis/postgis:16-3.4-alpine
     environment:
-      K3S_KUBECONFIG_OUTPUT: /output/kubeconfig.yaml
-      K3S_KUBECONFIG_MODE: "644"
-    ports:
-      - "6443:6443"
-      - "8001:30081"
-    tmpfs:
-      - /run
-      - /var/run
-    volumes:
-      - k3s_data:/var/lib/rancher/k3s
-      - kubeconfig_data:/output
-      - ./k3s/registries.yaml:/etc/rancher/k3s/registries.yaml:ro
+      POSTGRES_DB: ${DB_NAME:-fine}
+      POSTGRES_USER: ${DB_USER:-fine}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-fine}
     healthcheck:
-      test: ["CMD-SHELL", "kubectl get nodes >/dev/null 2>&1"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
       timeout: 5s
-      retries: 30
-
-  k8s-bootstrap:
-    image: rancher/k3s:v1.29.4-k3s1
-    hostname: k8s-bootstrap
-    entrypoint: ["/bin/sh"]
-    depends_on:
-      image-publisher:
-        condition: service_completed_successfully
-      k3s:
-        condition: service_healthy
+      retries: 20
     volumes:
-      - ./k8s:/manifests:ro
-      - kubeconfig_data:/output
-    command:
-      - -ec
-      - |
-        export KUBECONFIG=/output/kubeconfig.yaml
-        until [ -f "$${KUBECONFIG}" ]; do
-          sleep 1
-        done
-        sed -i 's/127.0.0.1/k3s/g' "$${KUBECONFIG}"
-        until kubectl get nodes >/dev/null 2>&1; do
-          sleep 2
-        done
+      - postgres_data:/var/lib/postgresql/data
 
-        kubectl apply -f /manifests/00-namespace.yaml
-        kubectl apply -f /manifests/01-config.yaml
-        kubectl apply -f /manifests/02-postgres.yaml
-        kubectl apply -f /manifests/03-redis.yaml
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redis_data:/data
 
-        kubectl rollout status deployment/postgres -n fine --timeout=300s
-        kubectl rollout status deployment/redis -n fine --timeout=300s
+  geocoder-stub:
+    image: python:3.10-alpine
+    working_dir: /stub
+    command: ["python", "-u", "/stub/geocoder_stub.py"]
+    volumes:
+      - ./tools/geocoder_stub.py:/stub/geocoder_stub.py:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
-        kubectl delete job -n fine fine-backend-bootstrap --ignore-not-found=true
-        kubectl apply -f /manifests/04-backend-bootstrap-job.yaml
-        kubectl wait -n fine --for=condition=complete job/fine-backend-bootstrap --timeout=300s
-
-        kubectl apply -f /manifests/05-backend.yaml
-        kubectl apply -f /manifests/06-backend-hpa.yaml
-        kubectl rollout status deployment/fine-backend -n fine --timeout=300s
-        kubectl get pods,svc,hpa -n fine
-    restart: "no"
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      debug: "False"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-for-production}
+      DB_NAME: ${DB_NAME:-fine}
+      DB_USER: ${DB_USER:-fine}
+      DB_PASSWORD: ${DB_PASSWORD:-fine}
+      DB_HOST: db
+      DB_PORT: "5432"
+      CACHE_REDIS_URL: redis://redis:6379/1
+      GEOCODER_URL: http://geocoder-stub:8080
+      YANDEX_MAPS_API_KEY: ${YANDEX_MAPS_API_KEY:-dc4352c9-0493-41e0-83f1-e73b3ef4740b}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      geocoder-stub:
+        condition: service_healthy
+    command: ["sh", "-c", "python manage.py migrate --noinput && gunicorn fine_project.asgi:application -k uvicorn.workers.UvicornWorker -b 0.0.0.0:8000 --workers 3 --timeout 120"]
+    volumes:
+      - media_data:/proj/media
 
 volumes:
-  k3s_data:
-  kubeconfig_data:
-  registry_data:
+  postgres_data:
+  redis_data:
+  media_data:

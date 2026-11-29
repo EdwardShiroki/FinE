@@ -8,23 +8,20 @@
 {% endblock %}
 
 {% block content %}
-    <h1 class="mt-4">Изменение ивента</h1>
-    <hr>
-    <div class="row mt-3">
-        <div class="col">
-            <form method="post" class="myform-color" action="{% url 'event_edit' event_id %}">
+    <section class="form-page form-page--wide">
+    <h1 class="form-page__title">Редактирование мероприятия</h1>
+            <form method="post" enctype="multipart/form-data" class="app-form" id="event-form" action="{% url 'event_edit' event_id %}">
                 {% csrf_token %}
                 {% bootstrap_form form %}
-                <div id="map" class="map"></div>
-                <button type="submit" class="btn btn-primary float-right btn-block">Обновить</button>
+                <div class="map-picker"><div class="map-picker__actions"><button type="button" class="btn btn-outline-primary" id="map-search-address">Найти адрес на карте</button><button type="button" class="btn btn-outline-secondary" id="map-use-location">Моё местоположение</button></div><p class="map-picker__status" id="map-status" role="status">Выберите точку или найдите адрес.</p><div id="map" class="map-picker__canvas" aria-label="Выбор точки мероприятия"></div></div>
+                <button type="submit" class="btn btn-primary">Сохранить</button>
             </form>
-        </div>
-    </div>
+    </section>
 {% endblock %}
 
 {% block extra_js %}
     {{ event.address|default_if_none:""|json_script:"initial-event-address" }}
     {{ event.latitude|default_if_none:""|json_script:"initial-event-latitude" }}
     {{ event.longitude|default_if_none:""|json_script:"initial-event-longitude" }}
-    <script src="{% static 'js/event_reverse_geocode.js' %}?v=20260424b"></script>
+    <script src="{% static 'js/event_reverse_geocode.js' %}?v=20261129c"></script>
 {% endblock %}

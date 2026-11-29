@@ -1,0 +1,16 @@
+{% extends 'base/base.html' %}
+{% block content %}
+<h2>Уведомления</h2>
+{% for notification in notifications %}
+<article class="card mb-3 {% if not notification.read_at %}border-primary{% endif %}">
+  <div class="card-body">
+    <h3 class="h5">Мероприятие удалено</h3>
+    <p>{{ notification.event_title }}{% if notification.event_starts_at %} · {{ notification.event_starts_at }}{% endif %}</p>
+    <small>{{ notification.created_at }}</small>
+    {% if not notification.read_at %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="notification_id" value="{{ notification.id }}"><button class="btn btn-sm btn-primary">Отметить прочитанным</button></form>
+    {% endif %}
+  </div>
+</article>
+{% empty %}<p>Уведомлений нет.</p>{% endfor %}
+{% endblock %}

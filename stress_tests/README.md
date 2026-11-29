@@ -6,7 +6,7 @@ This folder contains `wrk` profiles for:
 - `/menu/event/create/`
 - one concrete event page discovered automatically from `/menu/`
 - `/menu/` as the nearby-events map page
-- `/feed/` as the recommendations page
+- `/feed/` as the geographic event feed
 
 ## Files
 
@@ -19,7 +19,7 @@ This folder contains `wrk` profiles for:
 
 ## Prerequisites
 
-1. Start the local k3s stack in Docker Compose:
+1. Start the application stack in Docker Compose:
 
 ```bash
 docker compose up -d --build
@@ -28,7 +28,7 @@ docker compose up -d --build
 2. Generate demo data so the login and event page exist:
 
 ```bash
-./tools/seed_demo_data_k8s.sh 1000
+docker compose exec web python manage.py seed_demo_data --count 1000
 ```
 
 3. Ensure `wrk`, `curl`, `python3`, and `docker` are available on the host machine.
@@ -63,7 +63,7 @@ Results are stored in per-profile suite folders:
 Each scenario stores:
 
 - `stages/*.wrk.txt` - raw `wrk` output for each stage
-- `cpu_samples.csv` - sampled CPU usage for the `k3s` node container
+- `cpu_samples.csv` - sampled CPU usage for the `web` container
 - `summary.txt` - extracted `latency`, `rps`, and `cpu%`
 - `stage_metrics.csv` - stage-by-stage throughput and latency
 - `endpoints.txt` - exact endpoint list used for the run
@@ -90,7 +90,7 @@ python3 ./stress_tests/plot_suite_results.py \
 ## Notes
 
 - The scripts use the seeded account from the demo dataset by default: `demo_user_0001 / demo-pass-123`.
-- CPU samples are taken from the single-node `k3s` container, so they include backend pods plus lightweight cluster overhead.
+- CPU samples are taken directly from the `web` service container.
 - The concrete event page is selected automatically from the first `/menu/event/<id>` link found on `/menu/`.
 - The `load` profile uses five 60-second stages and gradually ramps up to peak concurrency.
 - The `stress` profile reaches max RPS by starting immediately with the configured peak `threads/connections` without rate limiting.

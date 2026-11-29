@@ -23,7 +23,7 @@
     {% endfor %}
 {% endif %}
 
-<h1 class="auth-title">Sign In</h1>
+<h1 class="auth-title">Вход</h1>
 <div id="wrapper">
     <form id="signin" action="{% url 'login' %}" method="POST">
         {% csrf_token %}
@@ -31,15 +31,15 @@
             <input type="hidden" name="next" value="{{ next }}">
         {% endif %}
 
-        <label class="auth-label" for="{{ form.username.id_for_label }}">User name</label>
+        <label class="auth-label" for="{{ form.username.id_for_label }}">Имя пользователя</label>
         {{ form.username }}
-        <label class="auth-label" for="{{ form.password.id_for_label }}">Password</label>
+        <label class="auth-label" for="{{ form.password.id_for_label }}">Пароль</label>
         {{ form.password }}
-        <button type="submit" class="btn btn-primary signin-submit">Sign in</button>
+        <button type="submit" class="btn btn-primary signin-submit">Войти</button>
     </form>
 
     <div class="mt-4 auth-register">
-        <a href="{% url 'register' %}" class="btn btn-outline-primary">Register</a>
+        <a href="{% url 'register' %}" class="btn btn-outline-primary">Зарегистрироваться</a>
     </div>
 </div>
 
