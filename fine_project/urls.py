@@ -16,9 +16,12 @@ Including another URLconf
 from django.urls import path, re_path
 
 from fine_project import settings
-from fine import api, views
+from fine import api, views, moderation_views
 
 urlpatterns = [
+    path('moderation/', moderation_views.reports, name='moderation_reports'),
+    path('moderation/reports/<int:report_id>/', moderation_views.report_detail, name='moderation_report'),
+    path('moderation/users/', moderation_views.users, name='moderation_users'),
     path('api/moderation/users/<int:user_id>/unblock', api.unblock_user_api, name='api_unblock_user'),
     path('', views.index_page, name='index'),
     path('error/', views.error_page, name="error"),
@@ -48,8 +51,8 @@ urlpatterns = [
     path('reports/my_reports/', views.my_reports_page, name='my_reports'),
     path('reports/my_reports/create/report', views.create_report_page, name='create_report'),
     path('reports/my_reports/report/<int:report_id>', views.report_page, name='report'),
-    path('reports/verify/report/<int:report_id>', views.verify_report_page, name='verify_report'),
-    path('reports/unverifed_reports', views.unverifed_reports_page, name='unverifed_reports'),
+    path('reports/verify/report/<int:report_id>', moderation_views.report_detail, name='verify_report'),
+    path('reports/unverifed_reports', moderation_views.reports, name='unverifed_reports'),
 ]
 
 urlpatterns += [
@@ -79,5 +82,7 @@ urlpatterns += [
     path('api/notifications/<int:notification_id>/read', api.notification_read_api, name='api_notification_read'),
     path('api/reports', api.reports_api, name='api_reports'),
     path('api/moderation/reports', api.moderation_reports_api, name='api_moderation_reports'),
+    path('api/moderation/reports/<int:report_id>', api.moderation_report_api, name='api_moderation_report'),
+    path('api/moderation/users', api.moderation_users_api, name='api_moderation_users'),
     path('api/moderation/reports/<int:report_id>/action', api.moderate_report_api, name='api_moderate_report'),
 ]

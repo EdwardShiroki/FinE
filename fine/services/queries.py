@@ -52,12 +52,12 @@ async def update_user_theme(user):
 
 
 async def get_index_events():
-    queryset = Event.objects.filter(type=Event.Type.OPEN).select_related("author")[:3]
+    queryset = Event.objects.filter(type=Event.Type.OPEN, status=True, deleted_at__isnull=True).select_related("author")[:3]
     return await _alist(queryset)
 
 
 async def get_menu_querysets(user, entertainment_type=None):
-    filters = {"type": Event.Type.OPEN, "status": True}
+    filters = {"type": Event.Type.OPEN, "status": True, "deleted_at__isnull": True}
     if entertainment_type and entertainment_type != "-1":
         filters["entertainment_type"] = entertainment_type
 
@@ -67,7 +67,7 @@ async def get_menu_querysets(user, entertainment_type=None):
 
     private_events = []
     if user.is_authenticated:
-        private_filters = {"type": Event.Type.CLOSE, "status": True}
+        private_filters = {"type": Event.Type.CLOSE, "status": True, "deleted_at__isnull": True}
         if entertainment_type and entertainment_type != "-1":
             private_filters["entertainment_type"] = entertainment_type
         private_events = await _alist(
@@ -194,7 +194,7 @@ async def update_event_from_form(event_id, form):
         entertainment_type=form.cleaned_data["entertainment_type"],
         latitude=form.cleaned_data.get("latitude"),
         longitude=form.cleaned_data.get("longitude"),
-        cover=form.cleaned_data.get("cover"),
+        cover=form.cleaned_data.get("cover") or '',
     )
     return await get_event_for_edit(event_id)
 
@@ -226,9 +226,9 @@ async def add_group_members_to_event(user, event_id, group_id):
 
 async def get_profile_page_data(current_user, code):
     profile_user = await User.objects.aget(id=code)
-    events = await _alist(profile_user.event_members.filter(type=Event.Type.OPEN).select_related("author"))
+    events = await _alist(profile_user.event_members.filter(type=Event.Type.OPEN, status=True, deleted_at__isnull=True).select_related("author"))
     my_events = await _alist(
-        Event.objects.filter(author=profile_user, type=Event.Type.OPEN).select_related("author")
+        Event.objects.filter(author=profile_user, type=Event.Type.OPEN, status=True, deleted_at__isnull=True).select_related("author")
     )
 
     data = {
@@ -474,6 +474,9 @@ async def create_report(user, form):
     return await Report.objects.acreate(
         author=user,
         report_text=form.cleaned_data["report_text"],
+        target_type=form.cleaned_data['target_type'],
+        category=form.cleaned_data['category'],
+        **({'target_user_id': form.cleaned_data['target_id']} if form.cleaned_data['target_type'] == Report.TargetType.USER else {'target_event_id': form.cleaned_data['target_id']}),
         type=Report.Type.WAITING,
         created_at=timezone.now(),
     )
@@ -483,22 +486,3 @@ async def get_my_reports_data(user):
     reports = await _alist(Report.objects.filter(author=user).order_by("-created_at"))
     checked_reports = await Report.objects.filter(author=user, type=Report.Type.CLOSE).acount()
     return reports, checked_reports
-
-
-async def get_unverified_reports():
-    reports = await _alist(
-        Report.objects.filter(type=Report.Type.WAITING).select_related("author").order_by("-created_at")
-    )
-    return reports, len(reports)
-
-
-async def get_report_for_verification(report_id):
-    return await Report.objects.select_related("author").aget(id=report_id)
-
-
-async def verify_report(report_id, answer_text):
-    await Report.objects.filter(id=report_id).aupdate(
-        closed_at=timezone.now(),
-        answer_text=answer_text,
-        type=Report.Type.CLOSE,
-    )

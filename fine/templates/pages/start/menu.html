@@ -4,7 +4,7 @@
 {% load static %}
 
 {% block extra_css %}
-    <script src="https://api-maps.yandex.ru/2.1/?apikey={{ yandex_maps_api_key }}&lang=ru_RU" type="text/javascript"></script>
+    {% include 'base/yandex_maps.html' %}
     <link rel="stylesheet" href="{% static 'css/cards.css' %}?v=20260414a"/>
     <link rel="stylesheet" href="{% static 'css/index.css' %}?v=20260414a"/>
     <link rel="stylesheet" href="{% static 'css/nearby_events_map.css' %}?v=20260424b"/>
@@ -48,7 +48,7 @@
         <div class="events-around">
             {% for event in events %}
                 <div class="event">
-                    <img src="{% static 'images/default.png' %}" alt="event">
+                    <img width="640" height="360" class="app-cover" src="{% static 'images/default.png' %}" alt="Обложка мероприятия">
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item"><h3>{{ event.name }}</h3></li>
                         <li class="list-group-item">
@@ -82,7 +82,7 @@
             <div class="events-around">
                 {% for event in my_private_events %}
                     <div class="event">
-                        <img src="{% static 'images/default.png' %}" alt="event">
+                        <img width="640" height="360" class="app-cover" src="{% static 'images/default.png' %}" alt="Обложка мероприятия">
                         <ul class="list-group list-group-flush">
                             <li class="list-group-item"><h3>{{ event.name }}</h3></li>
                             <li class="list-group-item">
@@ -106,7 +106,7 @@
 
                 {% for event in private_events %}
                     <div class="event">
-                        <img src="{% static 'images/default.png' %}" alt="event">
+                        <img width="640" height="360" class="app-cover" src="{% static 'images/default.png' %}" alt="Обложка мероприятия">
                         <ul class="list-group list-group-flush">
                             <li class="list-group-item"><h3>{{ event.name }}</h3></li>
                             <li class="list-group-item">
@@ -136,5 +136,5 @@
 
 {% block extra_js %}
     {{ events_map_data|json_script:"events-map-data" }}
-    <script src="{% static 'js/nearby_events_map.js' %}?v=20260424a"></script>
+    <script src="{% static 'js/nearby_events_map.js' %}?v=20261130d"></script>
 {% endblock %}

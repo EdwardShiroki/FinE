@@ -1,0 +1,48 @@
+/* App media only: never resize map tiles, attribution or external SDK icons. */
+.app-avatar {
+    display: block;
+    width: 80px;
+    height: 80px;
+    min-width: 0;
+    max-width: 100%;
+    flex: 0 0 auto;
+    object-fit: cover;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+}
+
+.app-avatar--small { width: 36px; height: 36px; }
+.app-avatar[src*="default_avatar.png"] { background-color: #e6eef4; padding: 6px; object-fit: contain; }
+.app-avatar--profile, .profile-icon { width: 144px; height: 144px; min-width: 0; max-width: 100%; border-radius: 20px; }
+.profile-around { --icon-width: 144px; min-width: 0; }
+.profile-info-box { min-width: 0; overflow-wrap: anywhere; }
+.profile-info-box h1 { font-size: clamp(1.6rem, 4vw, 2.5rem) !important; }
+
+.app-person-card { width: 100%; max-width: 100%; min-width: 0; margin-bottom: 16px; border-radius: var(--radius-md); overflow: hidden; }
+.app-person-card > .app-avatar { width: 80px; height: 80px; margin: 20px auto 4px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-soft); object-fit: cover; }
+.app-person-card > .app-avatar[src*="default_avatar.png"] { background-color: #e6eef4; object-fit: contain; }
+.app-person-card .card-body { padding: 12px 16px; min-width: 0; }
+.app-person-card .card-title, .app-person-card .card-text { overflow-wrap: anywhere; }
+.app-person-card .card-title { font-size: 1rem; line-height: 1.4; }
+.card-around { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); align-items: start; }
+.modal-body .app-person-card { max-width: 320px; margin-inline: auto; }
+
+.app-cover, .event > .app-cover {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: clamp(120px, 18vw, 200px);
+    max-height: 240px;
+    object-fit: cover;
+    aspect-ratio: 16 / 9;
+    background: var(--surface-soft);
+}
+
+.theme-change-button > svg { width: 24px; height: 24px; }
+@media (max-width: 600px) {
+    .app-avatar--profile, .profile-icon { width: 112px; height: 112px; }
+    .profile-around { --icon-width: 112px; }
+    .app-person-card > .app-avatar { width: 64px; height: 64px; margin-top: 16px; }
+}

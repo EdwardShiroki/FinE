@@ -25,11 +25,11 @@
         <h1>Пользователи:</h1>
         <div class="card-around">
             {% for i in users %}
-                <div class="mycard">
+                <div class="mycard app-person-card">
                     {% if i.avatar %}
-                        <img class="card-img-top" src="{{ i.avatar.url }}" alt="Card image cap">
+                        <img width="80" height="80" class="card-img-top app-avatar" src="{{ i.avatar.url }}" alt="Аватар пользователя">
                     {% else %}
-                        <img class="card-img-top" src="{% static 'images/default_avatar.png' %}" alt="Card image cap">
+                        <img width="80" height="80" class="card-img-top app-avatar" src="{% static 'images/default_avatar.png' %}" alt="Аватар пользователя">
                     {% endif %}
                     <div class="card-body">
                         <h5 class="card-title for-tag">{{ i.first_name }} {{ i.last_name }}</h5>
@@ -49,5 +49,4 @@
         </div>
     {% endif %}
 {% endblock %}
-
 

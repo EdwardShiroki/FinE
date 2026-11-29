@@ -11,7 +11,7 @@
           <h3>Ваша жалоба: </h3>
           <p class="card-text">{{report.report_text}}</p>
           {% if report_type == 2 %}
-            <h3>Ответ разработчика: </h3>
+            <h3>Решение модератора: {{ report.get_moderation_status_display }}</h3>
           <p class="card-text">{{report.answer_text}}</p>
         {% endif %}
       </div>

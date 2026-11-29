@@ -23,7 +23,7 @@
                     <tr>
                       <th scope="row">{{report.id}}</th>
                       <td>{{report.created_at}}</td>
-                      <td>{% if report.type == 1 %}В обработке{% endif %}{% if report.type == 2 %}Проверено{% endif %}</td>
+                      <td>{{ report.get_moderation_status_display }}</td>
                         <td><a href="report/{{report.id}}" class="btn btn-primary float-right btn-block">Перейти к жалобе</a></td>
                     </tr>
                 {% endfor %}

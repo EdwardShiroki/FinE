@@ -1,7 +1,7 @@
 {% extends 'base/base.html' %}
 {% load bootstrap5 static %}
 {% block extra_css %}
-<script src="https://api-maps.yandex.ru/2.1/?apikey={{ yandex_maps_api_key }}&lang=ru_RU"></script>
+{% include 'base/yandex_maps.html' %}
 <link rel="stylesheet" href="{% static 'css/event.css' %}">
 {% endblock %}
 {% block content %}
@@ -19,4 +19,4 @@
 </form>
 </section>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/event_reverse_geocode.js' %}?v=20261129c"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/event_reverse_geocode.js' %}?v=20261130d"></script>{% endblock %}

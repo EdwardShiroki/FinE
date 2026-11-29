@@ -164,6 +164,7 @@ class Report(models.Model):
     category = models.CharField(max_length=16, choices=Category.choices, default=Category.OTHER)
     moderation_status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW)
     moderator = models.ForeignKey(get_user_model(), on_delete=models.SET_NULL, related_name="moderated_reports", blank=True, null=True)
+    moderation_action = models.CharField(max_length=16, blank=True, default='', choices=[('reject', 'Отклонить'), ('delete_event', 'Удалить мероприятие'), ('block_user', 'Заблокировать пользователя')])
 
 
 class Friends(models.Model):

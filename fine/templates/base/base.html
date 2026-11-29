@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="{{ request|get_theme }}">
+<html lang="ru" class="{{ request|get_theme }}">
 
 {% load bootstrap5 %}
 {% load static %}
@@ -13,11 +13,12 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
     {% bootstrap_css %}
-    <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20260414a"/>
-    <link rel="stylesheet" href="{% static 'css/forms.css' %}?v=20261129b"/>
+    <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261130e"/>
+    <link rel="stylesheet" href="{% static 'css/forms.css' %}?v=20261130g"/>
     <link rel="stylesheet" href="{% static 'css/menu.css' %}?v=20260414a"/>
     <link rel="stylesheet" href="{% static 'css/dark.css' %}?v=20260417a"/>
     {% block extra_css %}{% endblock %}
+    <link rel="stylesheet" href="{% static 'css/media.css' %}?v=20261130f"/>
     <script src="{% static 'js/theme.js' %}"></script>
 </head>
 
@@ -69,15 +70,8 @@
 
 {% block extracontent %} {% endblock %}
 
-<footer class="mycontainer footer">
-    {% block footer %}
-        <div class="container text-right footer-inner">
-            <span class="text-muted">&copy; ШП, {% now "Y" %}</span>
-        </div>
-    {% endblock %}
-</footer>
-
 <script src="//cdnjs.cloudflare.com/ajax/libs/jquery/3.2.1/jquery.min.js"></script>
+<script src="{% static 'js/file_inputs.js' %}?v=20261130g"></script>
 
 {% block extra_js %}
 {% endblock %}

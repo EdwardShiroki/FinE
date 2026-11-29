@@ -57,7 +57,7 @@ def blocked_user_middleware(get_response):
         async def middleware(request):
             user = await sync_to_async(queries.resolve_request_user, thread_sensitive=True)(request)
             if user.is_authenticated:
-                stored_version = request.session.get("session_version", user.session_version)
+                stored_version = request.session.get("session_version", 1)
                 if user.is_blocked or stored_version != user.session_version:
                     await sync_to_async(logout, thread_sensitive=True)(request)
                     if request.path.startswith("/api/"):
@@ -68,7 +68,7 @@ def blocked_user_middleware(get_response):
     def middleware(request):
         user = queries.resolve_request_user(request)
         if user.is_authenticated:
-            stored_version = request.session.get("session_version", user.session_version)
+            stored_version = request.session.get("session_version", 1)
             if user.is_blocked or stored_version != user.session_version:
                 logout(request)
                 if request.path.startswith("/api/"):

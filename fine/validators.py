@@ -26,6 +26,10 @@ def display_name(value):
     text(value, 1, 50, r'[A-Za-zА-Яа-яЁё0-9]+(?: [A-Za-zА-Яа-яЁё0-9]+)*')
 
 
+def user_search(value):
+    text(value, 2, 30, r'[A-Za-z0-9._-]+')
+
+
 def email(value):
     value = text(value, 6, 254, r'[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
 

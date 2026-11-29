@@ -8,6 +8,12 @@
 .app-form :is(.form-control, .form-select), .feed-filters :is(input, select) { display: block; width: 100%; min-width: 0; min-height: 46px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-solid); color: var(--text-main); }
 .app-form textarea { min-height: 120px; resize: vertical; }
 .app-form input[type=file] { height: auto; }
+.file-widget { display: grid; gap: 10px; min-width: 0; }
+.file-widget__current { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.file-widget__link { overflow-wrap: anywhere; font-size: .9rem; }
+.app-form .file-widget__clear { min-width: 0; width: auto; min-height: 38px; padding: 7px 14px; font-size: .85rem; box-shadow: none; }
+.file-widget__clear[aria-pressed=true] { background: var(--danger-strong); color: #fff; border-color: var(--danger-strong); }
+.file-widget__status:empty { display: none; }
 .app-form .form-text { margin: 0; color: var(--text-muted); font-size: .85rem; }
 .app-form .invalid-feedback { margin: 0; }
 .app-form .btn { justify-self: start; min-width: 170px; }

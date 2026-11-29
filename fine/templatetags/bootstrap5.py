@@ -26,13 +26,17 @@ def bootstrap_form(form):
             rows.append(format_html('{}', field))
             continue
         existing = field.field.widget.attrs.get('class', '')
-        css_class = 'form-select' if field.field.widget.__class__.__name__ in ('Select', 'SelectMultiple') else 'form-control'
-        widget = field.as_widget(attrs={'class': f'{existing} {css_class}'.strip()})
+        widget_type = field.field.widget.__class__.__name__
+        css_class = 'form-check-input' if widget_type == 'CheckboxInput' else 'form-select' if widget_type in ('Select', 'SelectMultiple') else 'form-control'
+        attrs = {'class': f'{existing} {css_class}'.strip()}
+        if field.help_text:
+            attrs['aria-describedby'] = f'{field.auto_id}_helptext'
+        widget = field.as_widget(attrs=attrs)
         rows.append(format_html(
             '<div class="app-field">{}{}{}{} </div>',
             field.label_tag(attrs={'class': 'form-label'}),
             widget,
-            format_html('<div class="form-text">{}</div>', field.help_text) if field.help_text else '',
+            format_html('<div class="form-text" id="{}_helptext">{}</div>', field.auto_id, field.help_text) if field.help_text else '',
             format_html('<div class="invalid-feedback d-block">{}</div>', field.errors) if field.errors else '',
         ))
     return format_html_join('', '{}', ((row,) for row in rows))

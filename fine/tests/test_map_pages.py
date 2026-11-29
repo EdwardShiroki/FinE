@@ -10,7 +10,10 @@ class MapPageTests(TestCase):
     def test_feed_shows_map_and_persists_search_point(self):
         response = self.client.get('/feed/', {'lat': '55.75', 'lon': '37.62', 'radius_km': '12'})
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['Referrer-Policy'], 'strict-origin-when-cross-origin')
         self.assertContains(response, 'id="feed-map"')
+        self.assertContains(response, 'https://api-maps.yandex.ru/2.1/')
+        self.assertNotContains(response, 'api-maps.yandex.ru/v3/')
         self.user.usersettings.refresh_from_db()
         self.assertEqual(self.user.usersettings.search_radius_km, 12)
         again = self.client.get('/feed/')
@@ -24,3 +27,5 @@ class MapPageTests(TestCase):
                 response = self.client.get(url)
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, marker)
+                if url == '/menu/event/create/':
+                    self.assertContains(response, 'https://api-maps.yandex.ru/2.1/')

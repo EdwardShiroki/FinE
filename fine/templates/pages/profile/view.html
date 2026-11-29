@@ -11,9 +11,9 @@
 {% block content %}
     <div class="profile-around">
         {% if user.avatar %}
-            <img src="{{ user.avatar.url }}" class="profile-icon">
+            <img alt="Аватар пользователя" width="144" height="144" src="{{ user.avatar.url }}" class="profile-icon app-avatar app-avatar--profile">
         {% else %}
-            <img src="{% static 'images/default_avatar.png' %}" class="profile-icon">
+            <img alt="Аватар пользователя" width="144" height="144" src="{% static 'images/default_avatar.png' %}" class="profile-icon app-avatar app-avatar--profile">
         {% endif %}
         {% if request.user == user %}
             <a href="{% url 'edition_about' %}" class="profile-change-btn">
@@ -65,7 +65,7 @@
         <div class="events-around" style="flex-wrap: nowrap; overflow: auto; padding-bottom: 5px;">
             {% for event in events %}
                 <div class="event">
-                    <img src="{% static 'images/default.png' %}" alt="...">
+                    <img width="640" height="360" class="app-cover" src="{% static 'images/default.png' %}" alt="Обложка мероприятия">
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item"><h3>{{ event.name }}</h3></li>
                         <li class="list-group-item">
@@ -89,8 +89,7 @@
         <div class="card" style="margin-top: 1.5vw; margin-bottom: 0;">
             <div class="row g-0">
                 <div class="col-md-4">
-                    <img src="{% static 'images/default.png' %}" class="img-fluid rounded-start" alt="..."
-                         style="object-fit: cover; width: 100%; height: 100%">
+                    <img width="640" height="360" src="{% static 'images/default.png' %}" class="img-fluid rounded-start app-cover" alt="Обложка мероприятия">
                 </div>
                 <div class="col-md-8">
                     <div class="card-body">
@@ -106,7 +105,6 @@
         </div>
     {% endfor %}
 {% endblock %}
-
 
 
 

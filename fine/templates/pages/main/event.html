@@ -4,8 +4,8 @@
 {% load static %}
 
 {% block extra_css %}
-    <script src="https://api-maps.yandex.ru/2.1/?apikey={{ yandex_maps_api_key }}&lang=ru_RU" type="text/javascript"></script>
-    <link rel="stylesheet" href="{% static 'css/map_event.css' %}?v=20260414a"/>
+    {% include 'base/yandex_maps.html' %}
+    <link rel="stylesheet" href="{% static 'css/map_event.css' %}?v=20261130a"/>
 {% endblock %}
 
 {% block content %}
@@ -14,8 +14,9 @@
         <div class="row" style="height: 100%;">
             <div class="col-5" style="height: 100%;">
                 <div class="card" style="max-height: 100%;">
-                    <img src="{% static 'images/default.png' %}" class="card-img-top" alt="...">
+                    <img width="640" height="360" src="{% static 'images/default.png' %}" class="card-img-top app-cover" alt="Обложка мероприятия">
                     <div id="map" class="map "></div>
+                    <p id="event-map-status" class="map-picker__status" role="status"></p>
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item"><h3>{{ event.name }}</h3></li>
                         <li class="list-group-item">
@@ -48,12 +49,10 @@
                                         <div>
                                             <div style="display: inline-block;">
                                                 {% if user.avatar %}
-                                                    <img src="{{ user.avatar.url }}" class="img-fluid rounded-start"
-                                                         style="height: 30px; width: 30px; object-fit: cover">
+                                                    <img alt="Аватар пользователя" width="36" height="36" src="{{ user.avatar.url }}" class="img-fluid rounded-start app-avatar app-avatar--small">
                                                 {% else %}
-                                                    <img src="{% static 'images/default.png' %}"
-                                                         class="img-fluid rounded-start"
-                                                         style="height: 30px; width: 30px; object-fit: cover">
+                                                    <img alt="Аватар пользователя" width="36" height="36" src="{% static 'images/default_avatar.png' %}"
+                                                         class="img-fluid rounded-start app-avatar app-avatar--small">
                                                 {% endif %}
                                             </div>
                                             <div style="display: inline-block;">
@@ -79,12 +78,10 @@
                                     <div>
                                         <div style="display: inline-block;">
                                             {% if user.avatar %}
-                                                <img src="{{ user.avatar.url }}" class="img-fluid rounded-start"
-                                                     style="height: 30px; width: 30px; object-fit: cover">
+                                                <img alt="Аватар пользователя" width="36" height="36" src="{{ user.avatar.url }}" class="img-fluid rounded-start app-avatar app-avatar--small">
                                             {% else %}
-                                                <img src="{% static 'images/default.png' %}"
-                                                     class="img-fluid rounded-start"
-                                                     style="height: 30px; width: 30px; object-fit: cover">
+                                                <img alt="Аватар пользователя" width="36" height="36" src="{% static 'images/default_avatar.png' %}"
+                                                     class="img-fluid rounded-start app-avatar app-avatar--small">
                                             {% endif %}
                                         </div>
                                         <div style="display: inline-block;">
@@ -116,5 +113,5 @@
     {{ address | json_script:"alfa" }}
     {{ event.latitude|default_if_none:""|json_script:"event-latitude" }}
     {{ event.longitude|default_if_none:""|json_script:"event-longitude" }}
-    <script src="{% static 'js/ya_maps.js' %}"></script>
+    <script src="{% static 'js/ya_maps.js' %}?v=20261130d"></script>
 {% endblock %}

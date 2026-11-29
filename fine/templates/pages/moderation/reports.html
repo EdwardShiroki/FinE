@@ -1,0 +1,34 @@
+{% extends 'base/base.html' %}
+{% load static %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/moderation.css' %}?v=20261130a">{% endblock %}
+{% block content %}
+<section class="moderation-page">
+    <header><p class="moderation-eyebrow">Кабинет модератора</p><h1>Жалобы</h1><p class="text-muted">Рассматривайте обращения и принимайте решения по правилам сервиса.</p></header>
+    {% include 'pages/moderation/nav.html' %}
+    {% if filter_error %}<p class="alert alert-danger" role="alert">{{ filter_error }}</p>{% else %}
+    <div class="moderation-stats"><span>Новые <strong>{{ counts.new }}</strong></span><span>Отклонены <strong>{{ counts.rejected }}</strong></span><span>Решены <strong>{{ counts.resolved }}</strong></span></div>
+    <form method="get" class="moderation-filters">
+        <label>Статус<select class="form-select" name="status"><option value="">Все</option>{% for value,label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <label>Объект жалобы<select class="form-select" name="target_type"><option value="">Все объекты</option>{% for value,label in target_types %}<option value="{{ value }}" {% if target_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <button class="btn btn-primary" type="submit">Показать</button>
+    </form>
+    <p class="text-muted">Найдено: {{ page_obj.paginator.count }}</p>
+    <div class="moderation-list">
+    {% for report in page_obj %}
+        <article class="moderation-card">
+            <div class="moderation-card__top"><h2>Жалоба №{{ report.id }}</h2><span class="moderation-status" data-status="{{ report.moderation_status }}">{{ report.get_moderation_status_display }}</span></div>
+            <dl class="moderation-meta">
+                <div><dt>Автор</dt><dd><a href="{% url 'profile' code=report.author_id %}">@{{ report.author.username }}</a></dd></div>
+                <div><dt>Отправлена</dt><dd>{{ report.created_at|date:'d.m.Y H:i' }}</dd></div>
+                <div><dt>{{ report.get_target_type_display|default:'Объект' }}</dt><dd>{% include 'pages/moderation/target.html' %}</dd></div>
+                <div><dt>Причина</dt><dd>{{ report.get_category_display }}</dd></div>
+            </dl>
+            <p class="moderation-text">{{ report.report_text|truncatechars:220 }}</p>
+            <a class="btn btn-outline-primary" href="{% url 'moderation_report' report.id %}">Открыть жалобу</a>
+        </article>
+    {% empty %}<div class="moderation-empty"><h2>Жалоб не найдено</h2><p>Попробуйте другой статус или тип объекта.</p></div>{% endfor %}
+    </div>
+    {% include 'pages/moderation/pagination.html' %}
+    {% endif %}
+</section>
+{% endblock %}

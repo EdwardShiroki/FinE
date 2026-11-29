@@ -1,190 +1,71 @@
-(function () {
-    function parseEvents() {
-        const source = document.getElementById("events-map-data");
-        if (!source) {
-            return [];
-        }
-
-        try {
-            const parsed = JSON.parse(source.textContent || "[]");
-            return parsed.filter((event) =>
-                Number.isFinite(event.latitude) && Number.isFinite(event.longitude)
-            );
-        } catch (error) {
-            return [];
-        }
+(async function () {
+    const node = document.getElementById('nearby-events-map');
+    if (!node) return;
+    const status = document.getElementById('nearby-events-status');
+    const list = document.getElementById('nearby-events-list');
+    let events = [];
+    try {
+        events = JSON.parse(document.getElementById('events-map-data')?.textContent || '[]')
+            .filter(event => window.FineMaps.validPoint([event.longitude, event.latitude]));
+    } catch (_) {}
+    function distance(first, second) {
+        const radians = value => value * Math.PI / 180;
+        const a = Math.sin(radians(second.latitude - first.latitude) / 2) ** 2
+            + Math.cos(radians(first.latitude)) * Math.cos(radians(second.latitude))
+            * Math.sin(radians(second.longitude - first.longitude) / 2) ** 2;
+        return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
-
-    function haversineDistance(first, second) {
-        const toRadians = (value) => (value * Math.PI) / 180;
-        const earthRadiusKm = 6371;
-        const deltaLatitude = toRadians(second.latitude - first.latitude);
-        const deltaLongitude = toRadians(second.longitude - first.longitude);
-        const firstLatitude = toRadians(first.latitude);
-        const secondLatitude = toRadians(second.latitude);
-
-        const a =
-            Math.sin(deltaLatitude / 2) ** 2 +
-            Math.cos(firstLatitude) *
-                Math.cos(secondLatitude) *
-                Math.sin(deltaLongitude / 2) ** 2;
-
-        return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
-
-    function renderList(events, focusEvent) {
-        const list = document.getElementById("nearby-events-list");
-        if (!list) {
+    function render(items, focus) {
+        list.replaceChildren();
+        if (!items.length) {
+            list.textContent = 'Нет мероприятий с заполненными координатами.';
             return;
         }
-
-        if (events.length === 0) {
-            list.innerHTML = '<div class="nearby-events-item"><strong>Нет событий с координатами</strong><span>Добавьте широту и долготу при создании мероприятия.</span></div>';
-            return;
-        }
-
-        list.innerHTML = "";
-        events.forEach((event) => {
-            const card = document.createElement("button");
-            card.type = "button";
-            card.className = "nearby-events-item";
-            card.innerHTML = [
-                `<strong>${event.name}</strong>`,
-                `<span>${event.address || "Адрес не указан"}</span>`,
-                event.distance_km != null
-                    ? `<span>Около ${event.distance_km.toFixed(1)} км</span>`
-                    : `<span>${event.start_day} - ${event.finish_day}</span>`,
-            ].join("");
-            card.addEventListener("click", function () {
-                focusEvent(event);
-            });
+        for (const event of items) {
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'nearby-events-item';
+            for (const [tag, text] of [
+                ['strong', event.name], ['span', event.address || 'Адрес не указан'],
+                ['span', event.distance_km != null ? 'Около ' + event.distance_km.toFixed(1) + ' км' : event.start_day + ' — ' + event.finish_day],
+            ]) {
+                const element = document.createElement(tag);
+                element.textContent = text;
+                card.appendChild(element);
+            }
+            card.addEventListener('click', () => focus(event));
             list.appendChild(card);
-        });
-    }
-
-    function updateStatus(message) {
-        const status = document.getElementById("nearby-events-status");
-        if (status) {
-            status.textContent = message;
         }
     }
-
-    function initMap() {
-        const events = parseEvents();
-        const mapNode = document.getElementById("nearby-events-map");
-        if (!mapNode) {
-            return;
+    try {
+        const first = events[0];
+        const map = await window.FineMaps.createMap(node, first ? [first.longitude, first.latitude] : window.FineMaps.defaultCenter, 10);
+        for (const event of events) window.FineMaps.addMarker(map, [event.longitude, event.latitude], event.name);
+        const focus = event => {
+            window.FineMaps.focusMap(map, [event.longitude, event.latitude], 14);
+            status.textContent = event.name + ' — ' + (event.address || 'Адрес не указан');
+        };
+        if (events.length > 1) {
+            const lng = events.map(event => event.longitude), lat = events.map(event => event.latitude);
+            const bounds = [[Math.min(...lng), Math.min(...lat)], [Math.max(...lng), Math.max(...lat)]];
+            if (bounds[0][0] !== bounds[1][0] || bounds[0][1] !== bounds[1][1]) window.FineMaps.fitMapBounds(map, bounds);
         }
-
-        if (!window.ymaps) {
-            updateStatus("Карта недоступна: Yandex Maps API не загрузился.");
-            renderList(events, function () {});
-            return;
-        }
-
-        if (events.length === 0) {
-            updateStatus("Нет мероприятий с заполненными координатами.");
-            renderList([], function () {});
-            return;
-        }
-
-        window.ymaps.ready(function () {
-            const firstEvent = events[0];
-            const map = new window.ymaps.Map("nearby-events-map", {
-                center: [firstEvent.latitude, firstEvent.longitude],
-                zoom: 10,
-                controls: ["zoomControl", "fullscreenControl"],
-            });
-
-            const bounds = [];
-            const placemarks = new Map();
-
-            events.forEach((event) => {
-                const coordinates = [event.latitude, event.longitude];
-                bounds.push(coordinates);
-                const placemark = new window.ymaps.Placemark(
-                    coordinates,
-                    {
-                        balloonContentHeader: event.name,
-                        balloonContentBody: event.address || "Адрес не указан",
-                        balloonContentFooter: `${event.start_day} - ${event.finish_day}`,
-                    },
-                    {
-                        preset: "islands#blueIcon",
-                    }
-                );
-                map.geoObjects.add(placemark);
-                placemarks.set(event.id, placemark);
-            });
-
-            if (bounds.length > 1) {
-                map.setBounds(bounds, {
-                    checkZoomRange: true,
-                    zoomMargin: 24,
-                });
-            }
-
-            function focusEvent(event) {
-                const placemark = placemarks.get(event.id);
-                map.setCenter([event.latitude, event.longitude], 13, {
-                    duration: 200,
-                });
-                if (placemark) {
-                    placemark.balloon.open();
-                }
-            }
-
-            renderList(events.slice(0, 5), focusEvent);
-            updateStatus("Показываю мероприятия с указанными координатами.");
-
-            if (!navigator.geolocation) {
-                return;
-            }
-
-            navigator.geolocation.getCurrentPosition(
-                function (position) {
-                    const currentLocation = {
-                        latitude: position.coords.latitude,
-                        longitude: position.coords.longitude,
-                    };
-
-                    const geoPlacemark = new window.ymaps.Placemark(
-                        [currentLocation.latitude, currentLocation.longitude],
-                        {
-                            balloonContentHeader: "Вы здесь",
-                        },
-                        {
-                            preset: "islands#redCircleDotIcon",
-                        }
-                    );
-                    map.geoObjects.add(geoPlacemark);
-
-                    const nearestEvents = events
-                        .map((event) => ({
-                            ...event,
-                            distance_km: haversineDistance(currentLocation, event),
-                        }))
-                        .sort((left, right) => left.distance_km - right.distance_km)
-                        .slice(0, 5);
-
-                    renderList(nearestEvents, focusEvent);
-                    updateStatus("Показываю ближайшие события относительно вашей геопозиции.");
-                },
-                function () {
-                    updateStatus("Геопозиция недоступна, показываю все события с координатами.");
-                },
-                {
-                    enableHighAccuracy: true,
-                    timeout: 10000,
-                    maximumAge: 300000,
-                }
-            );
-        });
-    }
-
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", initMap);
-    } else {
-        initMap();
+        render(events.slice(0, 5), focus);
+        status.textContent = events.length ? 'Показываю мероприятия с указанными координатами.' : 'Пока нет мероприятий с координатами.';
+        if (!navigator.geolocation || !events.length) return;
+        navigator.geolocation.getCurrentPosition(position => {
+            const current = {latitude: position.coords.latitude, longitude: position.coords.longitude};
+            window.FineMaps.addMarker(map, [current.longitude, current.latitude], 'Вы здесь', {red: true});
+            const nearest = events.map(event => ({...event, distance_km: distance(current, event)}))
+                .sort((left, right) => left.distance_km - right.distance_km).slice(0, 5);
+            render(nearest, focus);
+            status.textContent = 'Показываю ближайшие события относительно вашей геопозиции.';
+        }, () => {
+            status.textContent = 'Геопозиция недоступна, показываю события с координатами.';
+        }, {maximumAge: 300000});
+    } catch (error) {
+        status.textContent = window.FineMaps.mapErrorMessage();
+        render(events.slice(0, 5), () => {});
+        console.error('Nearby events map:', error);
     }
 })();

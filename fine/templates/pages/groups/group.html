@@ -32,7 +32,7 @@
         </button>
     </div>
 
-    <div class="modal fade" id="ModalScrollable" tabindex="-1" aria-labelledby="ModalScrollableTitle"
+    <div class="modal fade" id="ModalScrollable" data-bs-backdrop="false" tabindex="-1" aria-labelledby="ModalScrollableTitle"
          style="display: none;" aria-hidden="true">
         <div class="modal-dialog modal-dialog-scrollable">
             <div class="modal-content">
@@ -42,13 +42,13 @@
                 </div>
                 <div class="modal-body">
                     <div class="col-md-8 mx-auto">
-                                <div class="card" style="width: 18rem;">
+                                <div class="card app-person-card">
                                     {% if group.founder.avatar %}
-                                        <img class="card-img-top" src="{{ group.founder.avatar.url }}" alt="Card image cap">
+                                        <img width="80" height="80" class="card-img-top app-avatar" src="{{ group.founder.avatar.url }}" alt="Аватар пользователя">
                                     {% endif %}
                                     {% if not group.founder.avatar %}
-                                        <img class="card-img-top" src="{% static 'images/default_avatar.png' %}"
-                                             alt="Card image cap">
+                                        <img width="80" height="80" class="card-img-top app-avatar" src="{% static 'images/default_avatar.png' %}"
+                                             alt="Аватар пользователя">
                                     {% endif %}
 
                                     <div class="card-body">
@@ -68,13 +68,13 @@
                     {% for member in users %}
                         <div class="row">
                             <div class="col-md-8 mx-auto">
-                                <div class="card" style="width: 18rem;">
+                                <div class="card app-person-card">
                                     {% if member.avatar %}
-                                        <img class="card-img-top" src="{{ member.avatar.url }}" alt="Card image cap">
+                                        <img width="80" height="80" class="card-img-top app-avatar" src="{{ member.avatar.url }}" alt="Аватар пользователя">
                                     {% endif %}
                                     {% if not member.avatar %}
-                                        <img class="card-img-top" src="{% static 'images/default_avatar.png' %}"
-                                             alt="Card image cap">
+                                        <img width="80" height="80" class="card-img-top app-avatar" src="{% static 'images/default_avatar.png' %}"
+                                             alt="Аватар пользователя">
                                     {% endif %}
 
                                     <div class="card-body">
@@ -112,7 +112,7 @@
                 Удалить группу
             </a>
 
-            <div class="modal fade" id="Modal" tabindex="-1" aria-labelledby="ModalLabel"
+            <div class="modal fade" id="Modal" data-bs-backdrop="false" tabindex="-1" aria-labelledby="ModalLabel"
                  aria-hidden="true">
                 <div class="modal-dialog">
                     <div class="modal-content">
@@ -146,4 +146,3 @@
         {% endif %}
     </div>
 {% endblock %}
-

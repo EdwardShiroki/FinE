@@ -177,6 +177,8 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+# Yandex checks the page origin in Referer, including cross-origin SDK requests.
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 
@@ -246,8 +248,8 @@ ENDPOINT_CACHE_TIMEOUTS = {
     "my_reports": env_int("CACHE_TTL_MY_REPORTS", 15),
     "create_report": env_int("CACHE_TTL_CREATE_REPORT", 15),
     "report": env_int("CACHE_TTL_REPORT", 15),
-    "verify_report": env_int("CACHE_TTL_VERIFY_REPORT", 15),
-    "unverifed_reports": env_int("CACHE_TTL_UNVERIFED_REPORTS", 15),
+    "verify_report": 0,
+    "unverifed_reports": 0,
     "static_file": env_int("CACHE_TTL_STATIC_FILE", 300),
     "media_file": env_int("CACHE_TTL_MEDIA_FILE", 60),
 }

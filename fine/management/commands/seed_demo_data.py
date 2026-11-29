@@ -5,15 +5,18 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand
+from django.core.management.base import CommandError
+from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from django.utils import timezone
 
 from fine.models import Event, EventParticipation, Friends, Report, UserGroups, UserSettings
+from fine import validators
 
 DEMO_USERNAME_PREFIX = "demo_user_"
 DEMO_EMAIL_DOMAIN = "fine-demo.local"
-DEMO_EVENT_PREFIX = "Событие СПБ #"
-DEMO_GROUP_PREFIX = "grp_"
+DEMO_EVENT_PREFIX = "Событие СПБ "
+DEMO_GROUP_PREFIX = "Демо-группа "
 DEFAULT_PASSWORD = "demo-pass-123"
 DEFAULT_SEED = 20260425
 
@@ -91,9 +94,11 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         count = options["count"]
         if count <= 0:
-            raise ValueError("--count must be greater than zero")
+            raise CommandError("--count must be greater than zero")
 
         password = options["password"]
+        validators.password(password)
+        validate_password(password)
         rng = random.Random(options["seed"])
         user_model = get_user_model()
 
@@ -107,7 +112,7 @@ class Command(BaseCommand):
             self._create_user_settings(users)
             events = self._create_events(users, count, rng)
             self._create_event_memberships(users, events, rng)
-            self._create_reports(users, count, rng)
+            self._create_reports(users, events, count, rng)
             self._create_friendships(users, count)
             groups = self._create_groups(users, count)
             self._create_group_memberships(users, groups, rng)
@@ -117,7 +122,7 @@ class Command(BaseCommand):
 
     def _clear_existing_demo_data(self, user_model):
         deleted_count, _ = user_model.objects.filter(
-            username__startswith=DEMO_USERNAME_PREFIX
+            username__startswith=DEMO_USERNAME_PREFIX, email__endswith='@' + DEMO_EMAIL_DOMAIN
         ).delete()
         self.stdout.write(f"Removed existing demo rows: {deleted_count}")
 
@@ -140,24 +145,26 @@ class Command(BaseCommand):
                 )
             )
 
+        self._validate_rows(users)
         user_model.objects.bulk_create(users, batch_size=500)
         return list(
-            user_model.objects.filter(username__startswith=DEMO_USERNAME_PREFIX).order_by("id")
+            user_model.objects.filter(username__in=[user.username for user in users]).order_by("id")
         )
 
     def _create_user_settings(self, users):
         UserSettings.objects.bulk_create(
-            [UserSettings(user=user) for user in users],
+            [UserSettings(user=user, search_latitude=59.9343, search_longitude=30.3351) for user in users],
             batch_size=500,
         )
 
     def _create_events(self, users, count, rng):
-        today = timezone.localdate()
         events = []
         for index in range(count):
             location = SPB_LOCATIONS[index % len(SPB_LOCATIONS)]
             start_offset = rng.randint(1, 120)
             duration = rng.randint(0, 2)
+            starts = timezone.now().replace(hour=12, minute=0, second=0, microsecond=0) + timedelta(days=start_offset)
+            ends = starts + timedelta(days=duration, hours=2)
             lat_jitter = rng.uniform(-0.015, 0.015)
             lon_jitter = rng.uniform(-0.025, 0.025)
             house_number = rng.randint(1, 250)
@@ -168,8 +175,11 @@ class Command(BaseCommand):
                     type=Event.Type.OPEN if index % 3 else Event.Type.CLOSE,
                     address=f"Санкт-Петербург, {location.street}, д. {house_number}",
                     status=index % 10 != 0,
-                    start_day=today + timedelta(days=start_offset),
-                    finish_day=today + timedelta(days=start_offset + duration),
+                    start_day=timezone.localtime(starts).date(),
+                    finish_day=timezone.localtime(ends).date(),
+                    starts_at=starts,
+                    ends_at=ends,
+                    deleted_at=timezone.now() if index % 10 == 0 else None,
                     description=(
                         f"Тестовое мероприятие в Санкт-Петербурге. "
                         f"Район: {location.district}. "
@@ -182,8 +192,9 @@ class Command(BaseCommand):
                 )
             )
 
+        self._validate_rows(events)
         Event.objects.bulk_create(events, batch_size=500)
-        return list(Event.objects.filter(name__startswith=DEMO_EVENT_PREFIX).order_by("id"))
+        return list(Event.objects.filter(author__in=users).order_by("id"))
 
     def _create_event_memberships(self, users, events, rng):
         through_model = Event.members.through
@@ -205,7 +216,12 @@ class Command(BaseCommand):
         through_model.objects.bulk_create(memberships, batch_size=1000)
         EventParticipation.objects.bulk_create(participations, batch_size=1000)
 
-    def _create_reports(self, users, count, rng):
+    @staticmethod
+    def _validate_rows(rows):
+        for row in rows:
+            row.full_clean(validate_unique=False, validate_constraints=False)
+
+    def _create_reports(self, users, events, count, rng):
         now = timezone.now()
         reports = []
         for index in range(count):
@@ -219,11 +235,16 @@ class Command(BaseCommand):
                     ),
                     answer_text="Вопрос обработан демо-скриптом." if is_closed else None,
                     created_at=created_at,
-                    closed_at=created_at + timedelta(hours=6) if is_closed else None,
+                    closed_at=min(now, created_at + timedelta(hours=6)) if is_closed else None,
                     type=Report.Type.CLOSE if is_closed else Report.Type.WAITING,
+                    target_type=Report.TargetType.EVENT,
+                    target_event=events[(index + 1) % len(events)],
+                    category=Report.Category.RULES,
+                    moderation_status=Report.Status.RESOLVED if is_closed else Report.Status.NEW,
                 )
             )
 
+        self._validate_rows(reports)
         Report.objects.bulk_create(reports, batch_size=500)
 
     def _create_friendships(self, users, count):
@@ -235,7 +256,7 @@ class Command(BaseCommand):
             friendships.append(Friends(from_user=left_user, to_user=right_user, waiting=False))
             friendships.append(Friends(from_user=right_user, to_user=left_user, waiting=False))
 
-        if count % 2:
+        if count % 2 and count > 1:
             friendships.append(Friends(from_user=users[-1], to_user=users[0], waiting=True))
 
         Friends.objects.bulk_create(friendships[:count], batch_size=500)
@@ -250,17 +271,23 @@ class Command(BaseCommand):
             for index in range(count)
         ]
 
+        self._validate_rows(groups)
         UserGroups.objects.bulk_create(groups, batch_size=500)
-        return list(UserGroups.objects.filter(title__startswith=DEMO_GROUP_PREFIX).order_by("id"))
+        return list(UserGroups.objects.filter(founder__in=users).order_by("id"))
 
     def _create_group_memberships(self, users, groups, rng):
         through_model = UserGroups.members.through
         memberships = []
+        group_counts = {user.id: 0 for user in users}
         for index, group in enumerate(groups):
             member_ids = {group.founder_id}
+            group_counts[group.founder_id] += 1
             target_members_count = min(4, len(users))
-            while len(member_ids) < target_members_count:
-                member_ids.add(users[(index + rng.randint(0, len(users) - 1)) % len(users)].id)
+            # Reserve one slot for each user's own group, even for large datasets.
+            available = [user.id for user in users if user.id not in member_ids and group_counts[user.id] < 19]
+            for member_id in rng.sample(available, k=min(target_members_count - 1, len(available))):
+                member_ids.add(member_id)
+                group_counts[member_id] += 1
 
             for member_id in member_ids:
                 memberships.append(through_model(usergroups_id=group.id, user_id=member_id))

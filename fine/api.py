@@ -310,7 +310,7 @@ def event_api(request, event_id):
         return JsonResponse(event_dto(event, request.user))
     if not request.user.is_authenticated:
         return error("Требуется вход", 401, "authentication_required")
-    if event.author_id != request.user.id and not request.user.is_moderator:
+    if event.author_id != request.user.id:
         return error("Недостаточно прав", 403, "forbidden")
     if request.method == "PATCH":
         if timezone.now() >= event.effective_starts_at:
@@ -334,8 +334,11 @@ def event_api(request, event_id):
     if not confirmed:
         return error("Требуется явное подтверждение", 409, "confirmation_required")
     with transaction.atomic():
+        event = Event.objects.select_for_update().get(pk=event_id)
+        if event.is_deleted:
+            return error('Мероприятие уже удалено', 409, 'target_already_unavailable')
         recipients = User.objects.filter(event_participations__event=event, event_participations__status=EventParticipation.Status.JOINED).exclude(id=request.user.id)
-        Notification.objects.bulk_create([Notification(recipient=u, kind=Notification.Kind.EVENT_DELETED, event_title=event.name, event_starts_at=event.starts_at, deleted_by_moderator=request.user.is_moderator) for u in recipients])
+        Notification.objects.bulk_create([Notification(recipient=u, kind=Notification.Kind.EVENT_DELETED, event_title=event.name, event_starts_at=event.starts_at, deleted_by_moderator=False) for u in recipients])
         event.status, event.deleted_at, event.invite_token = False, timezone.now(), new_token_value()
         event.save(update_fields=["status", "deleted_at", "invite_token", "updated_at"])
     return JsonResponse({}, status=204)
@@ -395,6 +398,7 @@ def event_invite_api(request, token):
 @api_login_required
 def users_search_api(request):
     query = request.GET.get("q", "").strip()
+    validators.user_search(query)
     if not 2 <= len(query) <= 30:
         return error("Строка поиска должна содержать 2–30 символов")
     users = User.objects.filter(Q(username__icontains=query) | Q(first_name__icontains=query)).exclude(id=request.user.id).order_by("username")[:20]
@@ -488,7 +492,7 @@ def accept_group_invitation_api(request, invitation_id):
             return error('Группа недоступна', 404)
         if group.founder_id == request.user.pk or group.members.filter(pk=request.user.pk).exists():
             return error('Вы уже в группе', 409)
-        if group.members.count() + 1 >= 50:
+        if group.members.exclude(pk=group.founder_id).count() + 1 >= 50:
             return error("В группе уже 50 участников", 409, "member_limit")
         if UserGroups.objects.filter(Q(founder=request.user) | Q(members=request.user), deleted_at__isnull=True).distinct().count() >= 20:
             return error("Достигнут лимит 20 групп", 409, "group_limit")
@@ -551,58 +555,83 @@ def reports_api(request):
     return JsonResponse({"id": report.id, "status": report.moderation_status}, status=201)
 
 
+def moderation_report_dto(report):
+    target = report.target_event if report.target_type == Report.TargetType.EVENT else report.target_user
+    return {
+        "id": report.pk, "author": user_dto(report.author),
+        "target_type": report.target_type, "target_id": report.target_event_id or report.target_user_id,
+        "target": {"type": report.target_type, "id": report.target_event_id or report.target_user_id,
+                   "label": str(target.name if report.target_type == Report.TargetType.EVENT else target.username) if target else "Объект недоступен"},
+        "category": report.category, "comment": report.report_text, "created_at": report.created_at,
+        "status": report.moderation_status, "moderator": user_dto(report.moderator) if report.moderator else None,
+        "action": report.moderation_action, "moderator_comment": report.answer_text or "",
+        "resolved_at": report.closed_at,
+    }
+
+
 @require_http_methods(["GET"])
 @moderator_required
 def moderation_reports_api(request):
-    reports = Report.objects.select_related("author", "target_user", "target_event").order_by("-created_at")
-    if request.GET.get("status"):
-        reports = reports.filter(moderation_status=request.GET["status"])
-    return JsonResponse({"items": [{"id": r.id, "author": user_dto(r.author), "target_type": r.target_type, "target_id": r.target_user_id or r.target_event_id, "category": r.category, "comment": r.report_text, "status": r.moderation_status} for r in reports[:100]]})
+    reports = Report.objects.select_related("author", "target_user", "target_event", "moderator").order_by("-created_at", "-pk")
+    status = request.GET.get("status")
+    if status:
+        if status not in Report.Status.values:
+            return error("Неизвестный статус жалобы")
+        reports = reports.filter(moderation_status=status)
+    from django.core.paginator import Paginator
+    page = Paginator(reports, 20).get_page(request.GET.get("page"))
+    return JsonResponse({"items": [moderation_report_dto(r) for r in page], "count": page.paginator.count,
+                         "page": page.number, "pages": page.paginator.num_pages})
+
+
+@require_http_methods(["GET"])
+@moderator_required
+def moderation_report_api(request, report_id):
+    report = Report.objects.select_related("author", "target_user", "target_event", "moderator").filter(pk=report_id).first()
+    if not report:
+        return error("Жалоба не найдена", 404, "not_found")
+    return JsonResponse(moderation_report_dto(report))
 
 
 @require_http_methods(["POST"])
 @moderator_required
 def moderate_report_api(request, report_id):
+    from fine.services.moderation import ModerationError, resolve_report
     try:
         data = payload(request)
+        report = resolve_report(request.user.pk, report_id, data.get("action"),
+                                data.get("comment", data.get("moderator_comment", "")),
+                                data.get("confirmed") is True)
     except ValueError as exc:
         return error(str(exc))
-    with transaction.atomic():
-        report = Report.objects.select_for_update().filter(id=report_id, moderation_status=Report.Status.NEW).first()
-        if not report:
-            return error("Новая жалоба не найдена", 404, "not_found")
-        action = data.get("action")
-        validators.moderator_comment(data.get('comment', ''))
-        if action in ('block_user', 'delete_event') and data.get('confirmed') is not True:
-            return error('Требуется подтверждение', 409)
-        if action == "reject":
-            report.moderation_status = Report.Status.REJECTED
-        elif action == "block_user" and report.target_user_id:
-            User.objects.filter(id=report.target_user_id).update(is_blocked=True, session_version=models_f("session_version") + 1)
-            report.moderation_status = Report.Status.RESOLVED
-        elif action == "delete_event" and report.target_event_id:
-            event = report.target_event
-            recipients = set(event.participations.filter(status='JOINED').values_list('user_id', flat=True)) | {event.author_id}
-            Notification.objects.bulk_create([Notification(recipient_id=uid, kind='EVENT_DELETED', event_title=event.name, event_starts_at=event.starts_at, deleted_by_moderator=True, reason=data.get('comment', '')) for uid in recipients])
-            Event.objects.filter(id=report.target_event_id).update(status=False, deleted_at=timezone.now())
-            report.moderation_status = Report.Status.RESOLVED
-        else:
-            return error("Действие не соответствует объекту жалобы")
-        report.moderator, report.answer_text, report.closed_at, report.type = request.user, str(data.get("comment", ""))[:500], timezone.now(), Report.Type.CLOSE
-        report.save()
-    return JsonResponse({"id": report.id, "status": report.moderation_status})
+    except ModerationError as exc:
+        return error(str(exc), exc.status, exc.code)
+    return JsonResponse(moderation_report_dto(report))
 
 
-def models_f(field):
-    from django.db.models import F
-    return F(field)
+@require_http_methods(["GET"])
+@moderator_required
+def moderation_users_api(request):
+    from django.core.paginator import Paginator
+    users = User.objects.filter(is_blocked=True).order_by("username", "pk")
+    query = request.GET.get("q", "").strip(" ")[:30]
+    if query:
+        users = users.filter(Q(username__icontains=query) | Q(first_name__icontains=query))
+    page = Paginator(users, 20).get_page(request.GET.get("page"))
+    return JsonResponse({"items": [{**user_dto(u), "is_blocked": u.is_blocked} for u in page],
+                         "count": page.paginator.count, "page": page.number, "pages": page.paginator.num_pages})
 
 
-@require_http_methods(['POST'])
+@require_http_methods(["POST"])
 @moderator_required
 def unblock_user_api(request, user_id):
-    if payload(request).get('confirmed') is not True:
-        return error('Требуется подтверждение', 409)
-    if not User.objects.filter(pk=user_id, is_blocked=True).update(is_blocked=False):
-        return error('Заблокированный пользователь не найден', 404)
-    return JsonResponse({'id': user_id, 'is_blocked': False})
+    from fine.services.moderation import ModerationError, unblock_user
+    try:
+        if payload(request).get("confirmed") is not True:
+            return error("Требуется подтверждение", 400, "confirmation_required")
+        user = unblock_user(request.user.pk, user_id)
+    except ValueError as exc:
+        return error(str(exc))
+    except ModerationError as exc:
+        return error(str(exc), exc.status, exc.code)
+    return JsonResponse({"id": user.pk, "is_blocked": False})

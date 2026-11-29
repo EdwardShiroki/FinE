@@ -58,12 +58,12 @@
             {% else %}
                 <div class="card-around">
                     {% for i in friends %}
-                        <div class="mycard">
+                        <div class="mycard app-person-card">
                             {% if i.from_user.avatar %}
-                                <img src="{{ i.from_user.avatar.url }}" alt="Card image cap">
+                                <img width="80" height="80" class="app-avatar" src="{{ i.from_user.avatar.url }}" alt="Аватар пользователя">
                             {% else %}
-                                <img class="card-img-top" src="{% static 'images/default_avatar.png' %}"
-                                     alt="Card image cap">
+                                <img width="80" height="80" class="card-img-top app-avatar" src="{% static 'images/default_avatar.png' %}"
+                                     alt="Аватар пользователя">
                             {% endif %}
                             <div class="card-body" style="padding-bottom: 0;">
                                 <h5 class="card-title for-tag">{{ i.from_user.first_name }} {{ i.from_user.last_name }}</h5>
@@ -91,12 +91,12 @@
             {% else %}
                 <div class="card-around">
                     {% for i in friends_request_to_user %}
-                        <div class="mycard">
+                        <div class="mycard app-person-card">
                             {% if i.from_user.avatar %}
-                                <img src="{{ i.from_user.avatar.url }}" alt="Card image cap">
+                                <img width="80" height="80" class="app-avatar" src="{{ i.from_user.avatar.url }}" alt="Аватар пользователя">
                             {% else %}
-                                <img class="card-img-top" src="{% static 'images/default_avatar.png' %}"
-                                     alt="Card image cap">
+                                <img width="80" height="80" class="card-img-top app-avatar" src="{% static 'images/default_avatar.png' %}"
+                                     alt="Аватар пользователя">
                             {% endif %}
                             <div class="card-body" style="padding-bottom: 0;">
                                 <h5 class="card-title for-tag">{{ i.from_user.first_name }} {{ i.from_user.last_name }}</h5>
@@ -131,12 +131,12 @@
             {% else %}
                 <div class="card-around">
                     {% for i in friends_request_by_user %}
-                        <div class="mycard">
+                        <div class="mycard app-person-card">
                             {% if i.to_user.avatar %}
-                                <img src="{{ i.to_user.avatar.url }}" alt="Card image cap">
+                                <img width="80" height="80" class="app-avatar" src="{{ i.to_user.avatar.url }}" alt="Аватар пользователя">
                             {% else %}
-                                <img class="card-img-top" src="{% static 'images/default_avatar.png' %}"
-                                     alt="Card image cap">
+                                <img width="80" height="80" class="card-img-top app-avatar" src="{% static 'images/default_avatar.png' %}"
+                                     alt="Аватар пользователя">
                             {% endif %}
                             <div class="card-body" style="padding-bottom: 0;">
                                 <h5 class="card-title for-tag">{{ i.to_user.first_name }} {{ i.to_user.last_name }}</h5>
@@ -161,5 +161,4 @@
 {% block extra_js %}
 <script src="{% static 'js/tabs.js' %}"></script>
 {% endblock %}
-
 

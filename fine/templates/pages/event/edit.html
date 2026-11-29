@@ -3,7 +3,7 @@
 {% load static %}
 
 {% block extra_css %}
-    <script src="https://api-maps.yandex.ru/2.1/?apikey={{ yandex_maps_api_key }}&lang=ru_RU" type="text/javascript"></script>
+    {% include 'base/yandex_maps.html' %}
     <link rel="stylesheet" href="{% static 'css/event.css' %}?v=20260414a"/>
 {% endblock %}
 
@@ -23,5 +23,5 @@
     {{ event.address|default_if_none:""|json_script:"initial-event-address" }}
     {{ event.latitude|default_if_none:""|json_script:"initial-event-latitude" }}
     {{ event.longitude|default_if_none:""|json_script:"initial-event-longitude" }}
-    <script src="{% static 'js/event_reverse_geocode.js' %}?v=20261129c"></script>
+    <script src="{% static 'js/event_reverse_geocode.js' %}?v=20261130d"></script>
 {% endblock %}

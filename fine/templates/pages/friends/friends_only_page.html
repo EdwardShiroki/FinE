@@ -15,12 +15,12 @@
 {% if friends_size > 0 %}
     <h1>Друзья пользователя:</h1>
     {% for i in friends %}
-    <div class="card" style="width: 18rem;">
+    <div class="card app-person-card">
         {% if i.from_user.avatar %}
-            <img class="card-img-top" src="{{i.from_user.avatar.url}}" alt="Card image cap">
+            <img width="80" height="80" class="card-img-top app-avatar" src="{{i.from_user.avatar.url}}" alt="Аватар пользователя">
         {% endif %}
         {% if not i.from_user.avatar %}
-            <img class="card-img-top" src="{% static 'images/default_avatar.png' %}" alt="Card image cap">
+            <img width="80" height="80" class="card-img-top app-avatar" src="{% static 'images/default_avatar.png' %}" alt="Аватар пользователя">
         {% endif %}
       <div class="card-body">
         <h5 class="card-title">{{i.from_user.username}}</h5>
@@ -37,5 +37,4 @@
 {% endif %}
 
 {% endblock %}
-
 

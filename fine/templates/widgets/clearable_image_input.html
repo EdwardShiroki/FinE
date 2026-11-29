@@ -1,0 +1,13 @@
+<div class="file-widget" data-file-widget>
+    {% if widget.is_initial %}
+        <div class="file-widget__current">
+            <a class="file-widget__link" href="{{ widget.value.url }}" target="_blank" rel="noopener">Текущее изображение</a>
+            {% if not widget.required %}
+                <input type="checkbox" hidden name="{{ widget.checkbox_name }}" id="{{ widget.checkbox_id }}" data-file-clear-checkbox{% if widget.attrs.disabled %} disabled{% endif %}{% if widget.attrs.checked %} checked{% endif %}>
+                <button type="button" class="btn btn-outline-danger file-widget__clear" data-file-clear aria-controls="{{ widget.checkbox_id }}" aria-pressed="{% if widget.attrs.checked %}true{% else %}false{% endif %}"{% if widget.attrs.disabled %} disabled{% endif %}>{% if widget.attrs.checked %}Отменить очистку{% else %}Очистить{% endif %}</button>
+            {% endif %}
+        </div>
+        <p class="file-widget__status form-text" data-file-clear-status role="status">{% if widget.attrs.checked %}Изображение будет удалено после сохранения формы.{% endif %}</p>
+    {% endif %}
+    <input type="{{ widget.type }}" name="{{ widget.name }}"{% include "django/forms/widgets/attrs.html" %}>
+</div>

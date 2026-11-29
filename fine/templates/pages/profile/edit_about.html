@@ -6,8 +6,8 @@
     <p class="form-page__intro">Измените отображаемое имя или аватар.</p>
     <form method="post" enctype="multipart/form-data" class="app-form">
         {% csrf_token %}
-        {% if request.user.avatar %}<img src="{{ request.user.avatar.url }}" class="profile-icon" alt="Текущий аватар">
-        {% else %}<img src="{% static 'images/default_avatar.png' %}" class="profile-icon" alt="Аватар по умолчанию">{% endif %}
+        {% if request.user.avatar %}<img width="144" height="144" src="{{ request.user.avatar.url }}" class="profile-icon app-avatar app-avatar--profile" alt="Текущий аватар">
+        {% else %}<img width="144" height="144" src="{% static 'images/default_avatar.png' %}" class="profile-icon app-avatar app-avatar--profile" alt="Аватар по умолчанию">{% endif %}
         {% bootstrap_form form %}
         <button type="submit" class="btn btn-primary">Сохранить</button>
     </form>

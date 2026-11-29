@@ -31,7 +31,6 @@ from fine.forms import (
     EditProfile,
     RegistrationForm,
     SearchFriends,
-    VerifyReportForm,
 )
 from fine.models import Event, Notification, Report, User, UserGroups
 from fine.services import queries
@@ -169,10 +168,10 @@ def get_context(request: HttpRequest | None = None, page_name: str = "", active:
         data["menu"]["right"]["authorized"] = [
             {"url_name": reverse("notifications"), "name": "Уведомления"},
             {
-                "url_name": reverse("unverifed_reports")
-                if request.user.is_superuser
+                "url_name": reverse("moderation_reports")
+                if request.user.is_moderator
                 else reverse("my_reports"),
-                "name": "Жалобы",
+                "name": "Модерация" if request.user.is_moderator else "Жалобы",
             },
             {"url_name": "/groups?action=watch", "name": "Группы"},
             {
@@ -772,7 +771,7 @@ async def create_report_page(request: HttpRequest):
         return auth_redirect
 
     context = get_context(request, "Создание жалобы")
-    form = CreateReportForm(request.POST or None)
+    form = CreateReportForm(request.POST or None, user=request.user)
 
     if request.method == "POST" and await _async_form_is_valid(form):
         report = await queries.create_report(request.user, form)
@@ -794,48 +793,3 @@ async def my_reports_page(request: HttpRequest):
     context["reports_size"] = len(reports)
     context["waiting_reports"] = waiting_reports
     return await _async_render(request, "pages/reports/my_reports.html", context)
-
-
-async def unverifed_reports_page(request: HttpRequest):
-    auth_redirect = await _require_login(request)
-    if auth_redirect:
-        return auth_redirect
-
-    context = get_context(request, "Проверка жалоб")
-    if not request.user.is_superuser:
-        return await _async_render(request, "pages/does_not_found.html", context, status=404)
-
-    reports, reports_size = await queries.get_unverified_reports()
-    context["reports"] = reports
-    context["reports_size"] = reports_size
-    return await _async_render(request, "pages/reports/unverifed_reports.html", context)
-
-
-async def verify_report_page(request: HttpRequest, report_id: int):
-    auth_redirect = await _require_login(request)
-    if auth_redirect:
-        return auth_redirect
-
-    context = get_context(request, f"Жалоба №{report_id}")
-    if not request.user.is_superuser:
-        return await _async_render(request, "pages/does_not_found.html", context, status=404)
-
-    try:
-        report = await queries.get_report_for_verification(report_id)
-    except Report.DoesNotExist:
-        return await _async_redirect("/reports/unverifed_reports")
-
-    form = VerifyReportForm(request.POST or None)
-    context["form"] = form
-    context["report"] = report
-    context["id"] = report_id
-
-    if report.type == Report.Type.CLOSE:
-        return await _async_redirect("/reports/unverifed_reports")
-
-    if request.method == "POST" and await _async_form_is_valid(form):
-        await queries.verify_report(report_id, form.cleaned_data["answer_text"])
-        await _invalidate_cache(*REPORT_CACHE_ROUTES)
-        return await _async_redirect("/reports/unverifed_reports")
-
-    return await _async_render(request, "pages/reports/verify_report.html", context)

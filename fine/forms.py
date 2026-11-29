@@ -2,18 +2,39 @@ from django import forms
 
 from django.contrib.auth.forms import UserCreationForm
 from django.forms import ModelForm
-from fine.models import User, Event
+from fine.models import User, Event, Report
 from fine import validators
 from django.utils import timezone
 from datetime import timedelta
+from fine.widgets import ClearableImageInput
+
+NAME_HELP = 'Обязательно: 1–50 символов. Латинские и кириллические буквы, цифры, одиночные пробелы между словами. Без спецсимволов, переносов строк и управляющих символов. Пробелы по краям удаляются.'
+TITLE_HELP = 'Латинские и кириллические буквы, цифры, пробелы и символы . , : ; ! ? - ( ) « » " \'. Нужна хотя бы одна буква или цифра. Без двойных пробелов, переносов строк и управляющих символов. Пробелы по краям удаляются.'
+TEXT_HELP = 'Разрешены печатные символы Unicode и переносы строк; табуляция и остальные управляющие символы запрещены. Пробелы по краям удаляются перед проверкой длины.'
+
+
+class FsTextField(forms.CharField):
+    """Strip ordinary edge spaces, without silently accepting forbidden controls."""
+    def to_python(self, value):
+        self.strip = False
+        return super().to_python(value).strip(' ')
 
 
 class RegistrationForm(UserCreationForm):
     """
     Форма регистрации пользователя.
     """
-    email = forms.EmailField(required=True)
-    first_name = forms.CharField(max_length=50, validators=[validators.display_name], label='Отображаемое имя')
+    email = FsTextField(min_length=6, max_length=254, validators=[validators.email], label='E-mail', widget=forms.EmailInput(), help_text='Обязательно: 6–254 символа, ровно один @, без пробелов. До @: 1–64 латинские буквы, цифры или . _ % + -. Домен: латинские буквы, цифры, дефисы и хотя бы одна точка. Адрес должен быть уникальным без учёта регистра.')
+    first_name = FsTextField(max_length=50, validators=[validators.display_name], label='Отображаемое имя', help_text=NAME_HELP)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['password1'].min_length = 8
+        self.fields['password1'].max_length = 64
+        self.fields['password1'].widget.attrs.update(minlength=8, maxlength=64)
+        self.fields['password1'].help_text = 'Обязательно: 8–64 символа, минимум одна латинская буква, одна цифра и один спецсимвол. Разрешены только A–Z, a–z, 0–9 и ! @ # $ % ^ & * ( ) _ + - = [ ] { } : ; , . ?. Без пробелов и кириллицы. Пароль не должен быть распространённым или слишком похожим на ваши личные данные.'
+        self.fields['password2'].widget.attrs['maxlength'] = 64
+        self.fields['password2'].help_text = 'Обязательно: повторите пароль посимвольно, включая регистр.'
 
     def clean_password1(self):
         value = self.cleaned_data['password1']
@@ -30,16 +51,19 @@ class RegistrationForm(UserCreationForm):
         """
         model = User
         fields = ['username', 'first_name', 'email']
+        field_classes = {'username': FsTextField}
+        labels = {'username': 'Имя пользователя'}
+        help_texts = {'username': 'Обязательно: 3–30 символов. Только латинские буквы, цифры, точка, дефис и подчёркивание. Первый и последний символ — буква или цифра. Без пробелов и двух спецсимволов подряд. Пробелы по краям удаляются. Имя уникально без учёта регистра.'}
 
     def clean_username(self):
-        username = self.cleaned_data['username'].strip()
+        username = self.cleaned_data['username'].strip(' ')
         validators.username(username)
         if User.objects.filter(username__iexact=username).exists():
             raise forms.ValidationError('Имя пользователя уже занято.')
         return username
 
     def clean_email(self):
-        email = self.cleaned_data['email'].strip()
+        email = self.cleaned_data['email'].strip(' ')
         validators.email(email)
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError('Этот адрес электронной почты уже используется.')
@@ -51,8 +75,8 @@ class CreateEvent(ModelForm):
     Форма создания мероприятия
     """
 
-    starts_at = forms.DateTimeField(widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'))
-    ends_at = forms.DateTimeField(required=False, widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'))
+    starts_at = forms.DateTimeField(label='Дата и время начала', help_text='Обязательно. При создании или переносе: не раньше текущего времени + 15 минут и не позже + 365 дней. Время московское. Начавшееся мероприятие нельзя редактировать.', widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'))
+    ends_at = forms.DateTimeField(label='Дата и время окончания', help_text='Необязательно. Не раньше начала; если не указано, совпадает с началом. Время московское.', required=False, widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'))
 
     class Meta:
         """
@@ -80,6 +104,17 @@ class CreateEvent(ModelForm):
         widgets = {
             'latitude': forms.HiddenInput(),
             'longitude': forms.HiddenInput(),
+            'cover': ClearableImageInput(),
+        }
+        field_classes = {'name': FsTextField, 'description': FsTextField, 'address': FsTextField}
+        labels = {'name': 'Название', 'type': 'Формат', 'address': 'Адрес локации', 'description': 'Описание', 'entertainment_type': 'Категория', 'cover': 'Обложка'}
+        help_texts = {
+            'name': 'Обязательно: 3–100 символов. ' + TITLE_HELP,
+            'description': 'Обязательно: 20–2000 символов. ' + TEXT_HELP,
+            'type': 'Обязательно: одно значение — «Открытое» или «Закрытое». Для вступления в закрытое мероприятие требуется приглашение.',
+            'entertainment_type': 'Обязательно: одна категория — Музыка, Спорт, Образование, Игры, Кино, Искусство или Другое.',
+            'address': 'Обязательно: 5–200 символов. Буквы, цифры, пробелы и . , - / ( ) №. Без переносов строк и управляющих символов. Выберите конкретную точку на карте или найдите однозначный адрес; одного города недостаточно. Широта: −90…90°, долгота: −180…180° включительно.',
+            'cover': 'Необязательно: JPEG/JPG, PNG или WEBP, не более 5 МБ. Ширина 640–4096 px, высота 360–4096 px включительно. Без файла используется стандартная обложка.',
         }
 
     def clean(self):
@@ -106,7 +141,7 @@ class EditProfile(forms.ModelForm):
     Форма для изменения основных данных профиля пользователя
     """
 
-    first_name = forms.CharField(max_length=50, validators=[validators.display_name], label='Отображаемое имя')
+    first_name = FsTextField(max_length=50, validators=[validators.display_name], label='Отображаемое имя', help_text=NAME_HELP)
 
     class Meta:
         """
@@ -118,9 +153,11 @@ class EditProfile(forms.ModelForm):
         """
         model = User
         fields = ['first_name', 'avatar']
+        widgets = {'avatar': ClearableImageInput()}
+        help_texts = {'avatar': 'Необязательно: JPEG/JPG, PNG или WEBP, не более 3 МБ. Каждая сторона 128–4096 px включительно. Некорректный файл не заменяет текущий аватар. Без аватара используется заглушка.'}
 
     def clean_first_name(self):
-        value = self.cleaned_data['first_name'].strip()
+        value = self.cleaned_data['first_name'].strip(' ')
         validators.display_name(value)
         return value
 
@@ -131,7 +168,7 @@ class SearchFriends(forms.Form):
 
     :param search: Текст, по которому будет идти поиск :class:`django.forms.CharField`
     """
-    search = forms.CharField(max_length=255, label='Введите имя пользователя')
+    search = FsTextField(min_length=2, max_length=30, validators=[validators.user_search], label='Введите имя пользователя', help_text='2–30 символов: латинские буквы, цифры, . _ -. Пробелы по краям удаляются. Не более 20 результатов.')
 
 class CreateGroup(forms.Form):
     """
@@ -140,17 +177,58 @@ class CreateGroup(forms.Form):
     :param title: Название группы :class:`django.forms.CharField`
     :param description: Описание группы :class:`django.forms.CharField`
     """
-    title = forms.CharField(max_length=60, validators=[validators.group_title], label='Название группы')
-    description = forms.CharField(max_length=500, required=False, validators=[validators.group_description], label='Описание группы')
+    title = FsTextField(min_length=3, max_length=60, validators=[validators.group_title], label='Название группы', help_text='Обязательно: 3–60 символов. ' + TITLE_HELP + ' Создатель становится владельцем и единственным участником. У одного пользователя — не более 20 групп, включая собственные; в группе — не более 50 участников, включая владельца.')
+    description = FsTextField(max_length=500, required=False, validators=[validators.group_description], widget=forms.Textarea(attrs={'rows': 4}), label='Описание группы', help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
 
 class CreateReportForm(forms.Form):
     """
     Форма для создания репорта
     """
-    report_text = forms.CharField(max_length=1000, validators=[validators.comment], widget=forms.Textarea(attrs={'rows': 5}), label='Комментарий')
+    target_type = forms.ChoiceField(choices=Report.TargetType.choices, label='Тип объекта', help_text='Обязательно: мероприятие или пользователь. Жалоба на себя недоступна.')
+    target_id = forms.IntegerField(min_value=1, label='ID объекта', help_text='Обязательно: ID существующего пользователя или доступного, не удалённого мероприятия из адресной строки его страницы.')
+    category = forms.ChoiceField(choices=Report.Category.choices, label='Категория жалобы', help_text='Обязательно: одна категория — спам, оскорбительный контент, мошенничество, нарушение правил или другое.')
+    report_text = FsTextField(min_length=20, max_length=1000, validators=[validators.comment], widget=forms.Textarea(attrs={'rows': 5}), label='Комментарий', help_text='Обязательно: 20–1000 символов. ' + TEXT_HELP)
+
+    def __init__(self, *args, user=None, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+
+    def clean(self):
+        cleaned = super().clean()
+        target, pk = cleaned.get('target_type'), cleaned.get('target_id')
+        if pk and target == Report.TargetType.USER:
+            if self.user and pk == self.user.pk:
+                self.add_error('target_id', 'Нельзя пожаловаться на себя.')
+            elif not User.objects.filter(pk=pk).exists():
+                self.add_error('target_id', 'Пользователь не найден.')
+        elif pk and target == Report.TargetType.EVENT:
+            if not Event.objects.filter(pk=pk, status=True, deleted_at__isnull=True).exists():
+                self.add_error('target_id', 'Мероприятие недоступно.')
+        return cleaned
 
 class VerifyReportForm(forms.Form):
     """
     Формя для ответа на репорт
     """
-    answer_text = forms.CharField(max_length=500, required=False, validators=[validators.moderator_comment], label="Напишите ответ на жалобу пользователя")
+    answer_text = FsTextField(max_length=500, required=False, validators=[validators.moderator_comment], label="Напишите ответ на жалобу пользователя", help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
+
+
+class ModerationDecisionForm(forms.Form):
+    action = forms.ChoiceField(label='Решение', help_text='Отклонение не изменяет объект жалобы. Удаление или блокировка требуют отдельного подтверждения.')
+    comment = FsTextField(required=False, max_length=500, validators=[validators.moderator_comment], widget=forms.Textarea(attrs={'rows': 4}), label='Комментарий модератора', help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
+    confirmed = forms.BooleanField(required=False, label='Подтверждаю удаление мероприятия или блокировку пользователя', help_text='Удаление скроет мероприятие и уведомит участников и организатора. Блокировка завершит все сеансы пользователя, но сохранит его данные.')
+
+    def __init__(self, *args, report, **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = [('reject', 'Отклонить жалобу')]
+        if report.target_type == Report.TargetType.EVENT and report.target_event_id:
+            choices.append(('delete_event', 'Удалить мероприятие'))
+        if report.target_type == Report.TargetType.USER and report.target_user_id:
+            choices.append(('block_user', 'Заблокировать пользователя'))
+        self.fields['action'].choices = choices
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get('action') in ('delete_event', 'block_user') and not cleaned.get('confirmed'):
+            self.add_error('confirmed', 'Необходимо явно подтвердить это действие.')
+        return cleaned

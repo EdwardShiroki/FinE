@@ -46,7 +46,7 @@
     <div class="events-around">
         {% for event in events %}
             <div class="event">
-                <img src="{% static 'images/default.png' %}" alt="...">
+                <img width="640" height="360" class="app-cover" src="{% static 'images/default.png' %}" alt="Обложка мероприятия">
                 <ul class="list-group list-group-flush">
                     <li class="list-group-item"><h3>{{ event.name }}</h3></li>
                     <li class="list-group-item">
@@ -89,5 +89,4 @@
         </div>
     </div>
 {% endblock %}
-
 

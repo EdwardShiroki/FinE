@@ -5,8 +5,10 @@
 <article class="card mb-3 {% if not notification.read_at %}border-primary{% endif %}">
   <div class="card-body">
     <h3 class="h5">Мероприятие удалено</h3>
+    {% if not notification.read_at %}<span class="badge bg-primary">Новое</span>{% endif %}
     <p>{{ notification.event_title }}{% if notification.event_starts_at %} · {{ notification.event_starts_at }}{% endif %}</p>
-    <small>{{ notification.created_at }}</small>
+    <p>Удалено: {{ notification.created_at }} · {% if notification.deleted_by_moderator %}Модератор{% else %}Организатор{% endif %}</p>
+    {% if notification.deleted_by_moderator and notification.reason %}<p>Причина: {{ notification.reason }}</p>{% endif %}
     {% if not notification.read_at %}
     <form method="post">{% csrf_token %}<input type="hidden" name="notification_id" value="{{ notification.id }}"><button class="btn btn-sm btn-primary">Отметить прочитанным</button></form>
     {% endif %}

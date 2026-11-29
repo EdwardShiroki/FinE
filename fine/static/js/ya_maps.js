@@ -1,38 +1,26 @@
-const address = JSON.parse(document.getElementById("alfa").textContent);
-const latitudeNode = document.getElementById("event-latitude");
-const longitudeNode = document.getElementById("event-longitude");
-const latitude = latitudeNode ? JSON.parse(latitudeNode.textContent) : "";
-const longitude = longitudeNode ? JSON.parse(longitudeNode.textContent) : "";
-
-ymaps.ready(init);
-
-function init() {
-    const myMap = new ymaps.Map("map", {
-        center: [55.753994, 37.622093],
-        zoom: 9,
-    });
-
-    if (latitude && longitude) {
-        const coords = [Number(latitude), Number(longitude)];
-        const placemark = new ymaps.Placemark(coords, {
-            balloonContent: address,
-            iconCaption: address,
-        });
-        myMap.geoObjects.add(placemark);
-        myMap.setCenter(coords, 14);
-        return;
-    }
-
-    ymaps.geocode(address, { results: 1 }).then(function (res) {
-        const firstGeoObject = res.geoObjects.get(0);
-        if (!firstGeoObject) {
-            return;
+(async function () {
+    const node = document.getElementById('map');
+    if (!node) return;
+    const read = id => JSON.parse(document.getElementById(id)?.textContent || 'null');
+    const message = text => { document.getElementById('event-map-status').textContent = text; };
+    const lat = read('event-latitude'), lon = read('event-longitude');
+    const coordinates = [Number(lon), Number(lat)];
+    const hasPoint = lat !== '' && lat !== null && lon !== '' && lon !== null && window.FineMaps.validPoint(coordinates);
+    let mapReady = false;
+    try {
+        const map = await window.FineMaps.createMap(node, hasPoint ? coordinates : window.FineMaps.defaultCenter, hasPoint ? 14 : 10);
+        mapReady = true;
+        const address = read('alfa') || '';
+        if (hasPoint) window.FineMaps.addMarker(map, coordinates, address);
+        else if (address) {
+            message('Ищу адрес…');
+            const result = await window.FineMaps.geocode(address);
+            window.FineMaps.addMarker(map, result.coords, result.label);
+            window.FineMaps.focusMap(map, result.coords, 14);
         }
-
-        const bounds = firstGeoObject.properties.get("boundedBy");
-        myMap.geoObjects.add(firstGeoObject);
-        myMap.setBounds(bounds, {
-            checkZoomRange: true,
-        });
-    });
-}
+        message('');
+    } catch (error) {
+        message(mapReady ? window.FineMaps.errorMessage(error) : window.FineMaps.mapErrorMessage());
+        console.error('Event map:', error);
+    }
+})();

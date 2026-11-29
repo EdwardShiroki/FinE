@@ -2,7 +2,7 @@
 {% load static l10n %}
 
 {% block extra_css %}
-<script src="https://api-maps.yandex.ru/2.1/?apikey={{ yandex_maps_api_key }}&lang=ru_RU"></script>
+{% include 'base/yandex_maps.html' %}
 <link rel="stylesheet" href="{% static 'css/cards.css' %}"/>
 <link rel="stylesheet" href="{% static 'css/index.css' %}"/>
 {% endblock %}
@@ -49,7 +49,7 @@
 <div class="events-around">
 {% for event in events %}
     <article class="event">
-        {% if event.cover %}<img src="{{ event.cover.url }}" alt="Обложка {{ event.name }}">{% else %}<img src="{% static 'images/default.png' %}" alt="Обложка отсутствует">{% endif %}
+        {% if event.cover %}<img width="640" height="360" class="app-cover" src="{{ event.cover.url }}" alt="Обложка {{ event.name }}">{% else %}<img width="640" height="360" class="app-cover" src="{% static 'images/default.png' %}" alt="Обложка отсутствует">{% endif %}
         <h3>{{ event.name }}</h3>
         <p>{{ event.start_day }} · {{ event.distance_km }} км · участников: {{ event.feed_participant_count }}</p>
         <p>{{ event.description|truncatechars:100 }}</p>
@@ -60,4 +60,4 @@
 {% endfor %}
 </div>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/feed_map.js' %}?v=20261129c"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/feed_map.js' %}?v=20261130d"></script>{% endblock %}

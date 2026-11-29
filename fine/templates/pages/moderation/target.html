@@ -1,0 +1,7 @@
+{% if report.target_type == 'EVENT' and report.target_event %}
+    {% if report.target_event.is_deleted %}<span>{{ report.target_event.name }} · удалено</span>
+    {% else %}<a href="{% url 'event' report.target_event_id %}">{{ report.target_event.name }}</a>{% endif %}
+{% elif report.target_type == 'USER' and report.target_user %}
+    <a href="{% url 'profile' code=report.target_user_id %}">@{{ report.target_user.username }}</a>
+    {% if report.target_user.is_blocked %}<span class="moderation-status">Заблокирован</span>{% endif %}
+{% else %}<span>Объект не указан или недоступен</span>{% endif %}

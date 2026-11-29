@@ -50,7 +50,7 @@ services:
       DB_PORT: "5432"
       CACHE_REDIS_URL: redis://redis:6379/1
       GEOCODER_URL: http://geocoder-stub:8080
-      YANDEX_MAPS_API_KEY: ${YANDEX_MAPS_API_KEY:a4701eab-0137-4b9a-9182-50aa5fca46ac}
+      YANDEX_MAPS_API_KEY: ${YANDEX_MAPS_API_KEY:-a4701eab-0137-4b9a-9182-50aa5fca46ac}
     depends_on:
       db:
         condition: service_healthy
