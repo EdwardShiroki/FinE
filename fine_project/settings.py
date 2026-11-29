@@ -42,7 +42,7 @@ ALLOWED_HOSTS = [
 
 YANDEX_MAPS_API_KEY = os.environ.get(
     "YANDEX_MAPS_API_KEY",
-    "0f6abef0-52ba-4aee-9b8b-7e4ee031755a",
+    "a4701eab-0137-4b9a-9182-50aa5fca46ac",
 )
 
 CSRF_TRUSTED_ORIGINS = [
