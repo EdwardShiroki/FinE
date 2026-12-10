@@ -44,6 +44,8 @@ YANDEX_MAPS_API_KEY = os.environ.get(
     "YANDEX_MAPS_API_KEY",
     "a4701eab-0137-4b9a-9182-50aa5fca46ac",
 )
+YANDEX_GEOCODER_API_KEY = os.environ.get('YANDEX_GEOCODER_API_KEY') or YANDEX_MAPS_API_KEY
+YANDEX_GEOCODER_REFERER = os.environ.get('YANDEX_GEOCODER_REFERER', 'https://localhost/')
 
 CSRF_TRUSTED_ORIGINS = [
     "https://fine.stylelifeweb.su",
@@ -225,7 +227,7 @@ ENDPOINT_CACHE_TIMEOUTS = {
     "index": env_int("CACHE_TTL_INDEX", 60),
     "error": env_int("CACHE_TTL_ERROR", 15),
     "profile": env_int("CACHE_TTL_PROFILE", 30),
-    "login": env_int("CACHE_TTL_LOGIN", 30),
+    "login": 0,
     "logout": env_int("CACHE_TTL_LOGOUT", 0),
     "menu": env_int("CACHE_TTL_MENU", 30),
     "feed": 0,  # The rendered page depends on saved search-point preferences.
@@ -234,14 +236,14 @@ ENDPOINT_CACHE_TIMEOUTS = {
     "event_edit": env_int("CACHE_TTL_EVENT_EDIT", 15),
     "event_commit": env_int("CACHE_TTL_EVENT_COMMIT", 0),
     "event_group_commit": env_int("CACHE_TTL_EVENT_GROUP_COMMIT", 0),
-    "register": env_int("CACHE_TTL_REGISTER", 30),
+    "register": 0,
     "edition_about": env_int("CACHE_TTL_EDITION_ABOUT", 15),
-    "event": env_int("CACHE_TTL_EVENT", 30),
+    "event": 0,
     "friends": env_int("CACHE_TTL_FRIENDS", 15),
     "search_friends": env_int("CACHE_TTL_SEARCH_FRIENDS", 15),
     "create_group": env_int("CACHE_TTL_CREATE_GROUP", 15),
-    "groups": env_int("CACHE_TTL_GROUPS", 30),
-    "group": env_int("CACHE_TTL_GROUP", 30),
+    "groups": 0,
+    "group": 0,
     "add_to_group": env_int("CACHE_TTL_ADD_TO_GROUP", 15),
     "remove_from_the_group": env_int("CACHE_TTL_REMOVE_FROM_THE_GROUP", 15),
     "theme_change": env_int("CACHE_TTL_THEME_CHANGE", 0),

@@ -351,3 +351,24 @@ static/images
 
 # End of https://www.gitignore.io/api/linux,macos,python,django,windows,virtualenv,pycharm+all
 backups/
+
+# First-stage submission: local tests and development utilities stay on disk.
+/fine/tests/
+/stress_tests/
+/tools/smoke_*.py
+/tools/test_*.cjs
+/tools/generate_initial_migrations.py
+/tools/upgrade_initial_database.sql
+/check.py
+
+# Temporary document tooling and build artifacts.
+/tmp/
+/dist/
+/output/
+
+# Course specifications are delivered separately, not published with the app.
+*[Hh][Ll][Dd]*
+*[Ff][Ss]*.pdf
+*[Ff][Ss]*.docx
+*[Ff][Ss]*.md
+~$*

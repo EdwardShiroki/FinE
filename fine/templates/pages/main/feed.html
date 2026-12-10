@@ -26,12 +26,12 @@
     <label>Радиус, км <input name="radius_km" type="number" min="1" max="100" value="{{ feed.radius_km }}" required></label>
     <label>Категория
         <select name="entertainment_type">
-            <option value="-1">Все</option><option value="0">Спорт</option><option value="1">Музыка</option>
-            <option value="2">Игры</option><option value="3">Другое</option>
-            <option value="4">Образование</option><option value="5">Кино</option><option value="6">Искусство</option>
+            <option value="-1">Все</option><option value="0" {% if request.GET.entertainment_type == '0' %}selected{% endif %}>Спорт</option><option value="1" {% if request.GET.entertainment_type == '1' %}selected{% endif %}>Музыка</option>
+            <option value="2" {% if request.GET.entertainment_type == '2' %}selected{% endif %}>Игры</option><option value="3" {% if request.GET.entertainment_type == '3' %}selected{% endif %}>Другое</option>
+            <option value="4" {% if request.GET.entertainment_type == '4' %}selected{% endif %}>Образование</option><option value="5" {% if request.GET.entertainment_type == '5' %}selected{% endif %}>Кино</option><option value="6" {% if request.GET.entertainment_type == '6' %}selected{% endif %}>Искусство</option>
         </select>
     </label>
-    <label>Формат <select name="format"><option value="">Все</option><option value="1">Открытое</option><option value="0">Закрытое</option></select></label>
+    <label>Формат <select name="format"><option value="">Все</option><option value="1" {% if request.GET.format == '1' %}selected{% endif %}>Открытое</option><option value="0" {% if request.GET.format == '0' %}selected{% endif %}>Закрытое</option></select></label>
     <label>С даты <input name="date_from" type="date" value="{{ request.GET.date_from }}"></label>
     <label>По дату <input name="date_to" type="date" value="{{ request.GET.date_to }}"></label>
     <label>Сортировка
@@ -51,7 +51,10 @@
     <article class="event">
         {% if event.cover %}<img width="640" height="360" class="app-cover" src="{{ event.cover.url }}" alt="Обложка {{ event.name }}">{% else %}<img width="640" height="360" class="app-cover" src="{% static 'images/default.png' %}" alt="Обложка отсутствует">{% endif %}
         <h3>{{ event.name }}</h3>
-        <p>{{ event.start_day }} · {{ event.distance_km }} км · участников: {{ event.feed_participant_count }}</p>
+        <p>{{ event.effective_starts_at|date:'d.m.Y H:i' }} · {{ event.distance_km }} км · участников: {{ event.feed_participant_count }}</p>
+        <p>{{ event.get_entertainment_type_display }} · {{ event.get_type_display }}</p>
+        <p>{{ event.address }}</p>
+        <p>Организатор: <a href="{% url 'profile' code=event.author_id %}">{{ event.author.display_name }}</a></p>
         <p>{{ event.description|truncatechars:100 }}</p>
         <a class="event-button" href="{% url 'event' event_id=event.id %}">Подробнее</a>
     </article>

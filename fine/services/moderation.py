@@ -28,6 +28,7 @@ def _invalidate():
     async_to_sync(invalidate_route_caches)(
         'menu', 'feed', 'profile', 'event', 'notifications', 'my_reports',
         'report', 'verify_report', 'unverifed_reports',
+        'groups', 'group', 'add_to_group', 'remove_from_the_group', 'friends', 'search_friends',
     )
 
 

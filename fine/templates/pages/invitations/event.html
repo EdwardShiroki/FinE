@@ -1,0 +1,6 @@
+{% extends 'base/base.html' %}
+{% load static %}
+{% block content %}<section class="form-page"><h1>Приглашение на мероприятие</h1><h2>{{ invited_event.name }}</h2><p>{{ invited_event.effective_starts_at|date:'d.m.Y H:i' }} · {{ invited_event.get_type_display }}</p>
+{% if request.user.is_authenticated %}<p>Открываем приглашение. Участие нужно будет подтвердить на странице мероприятия.</p><form method="post" data-auto-redeem>{% csrf_token %}<button class="btn btn-primary" type="submit">Открыть мероприятие</button></form>
+{% else %}<p>Войдите или зарегистрируйтесь. После входа вы вернётесь к этому мероприятию.</p><div class="map-picker__actions"><a class="btn btn-primary" href="{% url 'login' %}?next={% url 'continue_invitation' %}">Войти</a><a class="btn btn-outline-primary" href="{% url 'register' %}">Зарегистрироваться</a></div>{% endif %}</section>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/invitations.js' %}?v=20261201a"></script>{% endblock %}

@@ -13,10 +13,6 @@ docker compose up --build
 После успешных health-check и миграций приложение доступно на <http://127.0.0.1:8000>.
 
 
-Проверка клиента карты: `node --test tools/test_yandex_maps.cjs`.
-Браузерная проверка реальных запросов SDK и геокодирования: `python tools/smoke_yandex_maps.py`
-(требуется установленный Playwright с Chromium). Она открывает публичную страницу и не меняет БД.
-
 Состав стенда:
 
 - `web` — Django/ASGI;
@@ -32,7 +28,6 @@ docker compose up --build
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt
 .venv/Scripts/python manage.py migrate
-.venv/Scripts/python manage.py test
 .venv/Scripts/python manage.py runserver
 ```
 
@@ -57,13 +52,18 @@ python -m venv .venv
 python manage.py seed_demo_data --count 100 --seed 123
 ```
 
-Для запущенного Docker Compose: `docker compose -p fine_hld exec web python manage.py seed_demo_data --count 100`.
-Тестовые логины: `demo_user_0001` … `demo_user_0100`, пароль по умолчанию `demo-pass-123`.
-Мероприятия находятся в Санкт-Петербурге; у тестовых пользователей уже задана точка поиска в центре города.
+Для запущенного Docker Compose: `docker compose exec web python manage.py seed_demo_data --count 100`.
+Демонстрационные логины: `demo_user_0001` … `demo_user_0100`, пароль по умолчанию `demo-pass-123`.
+Мероприятия находятся в Санкт-Петербурге; у демонстрационных пользователей уже задана точка поиска в центре города.
 Повторный запуск заменяет только пользователей с префиксом `demo_user_` и почтой в домене `fine-demo.local`, вместе с их связанными демо-данными. Перед повторным заполнением базы рекомендуется резервная копия.
 
-Проверки ограничений: `python manage.py test` (включая границы полей, изображения, формы, API, лимиты групп/друзей и ограничения БД).
-Проверка форм в браузере на 360 и 1280 px после заполнения тестовыми данными: `python tools/smoke_forms.py` (нужны Playwright и Chromium).
+## Материалы первого этапа
+
+В состав входят исходный код приложения, миграции, зависимости, Docker Compose и документация в `docs/`.
+
+HLD и функциональная спецификация передаются отдельно и в репозитории не публикуются.
+
+Тесты, нагрузочные сценарии, локальная конфигурация, данные БД и временные файлы в состав репозитория первого этапа не входят.
 
 ## Процесс разработки
 
@@ -72,5 +72,4 @@ Definition of Done:
 - реализованы связанные требования FS;
 - миграции применяются на чистой БД;
 - приложение запускается через Docker Compose;
-- тесты проходят и ранее реализованные сценарии не ломаются;
 - изменение прошло ревью.

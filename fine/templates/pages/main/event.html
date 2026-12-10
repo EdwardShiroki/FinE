@@ -1,117 +1,45 @@
 {% extends 'base/base.html' %}
-
-{% load bootstrap5 %}
-{% load static %}
-
-{% block extra_css %}
-    {% include 'base/yandex_maps.html' %}
-    <link rel="stylesheet" href="{% static 'css/map_event.css' %}?v=20261130a"/>
-{% endblock %}
-
+{% load bootstrap5 static %}
+{% block extra_css %}{% include 'base/yandex_maps.html' %}<link rel="stylesheet" href="{% static 'css/event_detail.css' %}?v=20261201a">{% endblock %}
 {% block content %}
-    {% csrf_token %}
-    <div class="container np" style="height: 100%;">
-        <div class="row" style="height: 100%;">
-            <div class="col-5" style="height: 100%;">
-                <div class="card" style="max-height: 100%;">
-                    <img width="640" height="360" src="{% static 'images/default.png' %}" class="card-img-top app-cover" alt="Обложка мероприятия">
-                    <div id="map" class="map "></div>
-                    <p id="event-map-status" class="map-picker__status" role="status"></p>
-                    <ul class="list-group list-group-flush">
-                        <li class="list-group-item"><h3>{{ event.name }}</h3></li>
-                        <li class="list-group-item">
-                            <h6>
-                                {{ event.author.first_name }} {{ event.author.last_name }} <a
-                                    href="{% url 'profile' code=event.author.id %}"
-                                    class="card-link">@{{ event.author.username }}</a></h6></li>
-                    </ul>
-                    <ul class="list-group list-group-flush" style="overflow-y: auto;">
-                        <li class="list-group-item">{{ event.description }}</li>
-                        <li class="list-group-item">{{ event.start_day }} - {{ event.finish_day }}</li>
-                    </ul>
-                    <div class="card-footer">
-                        {% if going %}
-                            <button id="mybtn" onclick="myclick()" class="btn btn-outline-success w-100">Не пойду</button>
-                        {% else %}
-                            <button id="mybtn" onclick="myclick()" class="btn btn-success w-100">Пойду</button>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            <div class="col-7" style="height: 100%;">
-                <div class="container col d-flex flex-column np" style="height: 100%;">
-                    <div style="max-height: 50%;">
-                        <h4 style="height: 30px; margin-bottom: 10px;">Друзья:</h4>
-                        <div class="row np" style="max-height: calc(100% - 40px); overflow-y: auto;">
-                            <div class="col">
-                                {% for user in friends %}
-                                    <div class="card mb-2" style="width: 100%;">
-                                        <div>
-                                            <div style="display: inline-block;">
-                                                {% if user.avatar %}
-                                                    <img alt="Аватар пользователя" width="36" height="36" src="{{ user.avatar.url }}" class="img-fluid rounded-start app-avatar app-avatar--small">
-                                                {% else %}
-                                                    <img alt="Аватар пользователя" width="36" height="36" src="{% static 'images/default_avatar.png' %}"
-                                                         class="img-fluid rounded-start app-avatar app-avatar--small">
-                                                {% endif %}
-                                            </div>
-                                            <div style="display: inline-block;">
-                                                <div class="card-body np" style="padding-left: 10px; height: 100%;">
-                                                    <h5 class="card-title"
-                                                        style="height: 100%; margin: 0; text-align: start;">
-                                                        {{ user.first_name }} {{ user.last_name }} <a
-                                                            href="{% url 'profile' code=user.id %}">@{{ user.username }}</a>
-                                                    </h5>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                {% endfor %}
-                            </div>
-                        </div>
-                    </div>
-                    <h4 style="height: 30px; margin-bottom: 10px;">Все люди:</h4>
-                    <div class="row flex-grow-1 overflow-auto np">
-                        <div class="col">
-                            {% for user in people %}
-                                <div class="card mb-2" style="width: 100%;">
-                                    <div>
-                                        <div style="display: inline-block;">
-                                            {% if user.avatar %}
-                                                <img alt="Аватар пользователя" width="36" height="36" src="{{ user.avatar.url }}" class="img-fluid rounded-start app-avatar app-avatar--small">
-                                            {% else %}
-                                                <img alt="Аватар пользователя" width="36" height="36" src="{% static 'images/default_avatar.png' %}"
-                                                     class="img-fluid rounded-start app-avatar app-avatar--small">
-                                            {% endif %}
-                                        </div>
-                                        <div style="display: inline-block;">
-                                            <div class="card-body np" style="padding-left: 10px; height: 100%;">
-                                                <h5 class="card-title"
-                                                    style="height: 100%; margin: 0; text-align: start;">
-                                                    {{ user.first_name }} {{ user.last_name }} <a
-                                                        href="{% url 'profile' code=user.id %}"
-                                                        class="card-link">@{{ user.username }}</a>
-                                                </h5>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        {% if user == event.author %}
-        <a type="button" class="btn btn-primary" href='/groups?action=invite&event_id={{event.id}}'>Пригласить пользователей из группы</a>
-        {% endif %}
-    </div>
+<div class="event-detail">
+<section class="event-detail__main">
+<article class="event-panel">
+{% if event.cover %}<img width="640" height="360" class="app-cover" src="{{ event.cover.url }}" alt="Обложка мероприятия">{% else %}<img width="640" height="360" class="app-cover" src="{% static 'images/default.png' %}" alt="Стандартная обложка">{% endif %}
+<h1>{{ event.name }}</h1>
+<dl class="event-meta">
+<div><dt>Организатор</dt><dd><a href="{% url 'profile' code=event.author_id %}">{{ event.author.display_name }} · @{{ event.author.username }}</a></dd></div>
+<div><dt>Дата и время начала</dt><dd>{{ event.effective_starts_at|date:'d.m.Y H:i' }}</dd></div>
+<div><dt>Категория</dt><dd>{{ event.get_entertainment_type_display }}</dd></div>
+<div><dt>Формат</dt><dd>{{ event.get_type_display }}</dd></div>
+<div><dt>Участников</dt><dd>{{ participant_count }}</dd></div>
+<div><dt>Адрес</dt><dd>{{ event.address }}</dd></div>
+</dl>
+<p class="event-description">{{ event.description }}</p>
+<div id="map" class="map" aria-label="Расположение мероприятия"></div><p id="event-map-status" role="status"></p>
+</article>
+<section class="event-panel"><h2>Участники · {{ participant_count }}</h2>
+{% for member in people %}<div class="event-person">{% if member.avatar %}<img width="36" height="36" class="app-avatar app-avatar--small" src="{{ member.avatar.url }}" alt="Аватар пользователя">{% else %}<img width="36" height="36" class="app-avatar app-avatar--small" src="{% static 'images/default_avatar.png' %}" alt="Аватар пользователя">{% endif %}<div><a href="{% url 'profile' code=member.pk %}">{{ member.display_name }}</a><p>@{{ member.username }}{% if member.pk == event.author_id %} · Организатор{% endif %}</p></div></div>{% empty %}<p>Участников пока нет.</p>{% endfor %}
+</section>
+</section>
+<aside class="event-detail__side">
+<section class="event-panel"><h2>Ваш статус: {{ participation_label }}</h2>
+{% if participation_status == 'ORGANIZER' %}<p>Вы организатор. Выйти из собственного мероприятия нельзя.</p>
+{% elif before_start %}
+{% if participation_status == 'JOINED' %}<form method="post">{% csrf_token %}<button class="btn btn-outline-secondary" name="action" value="leave">Выйти из мероприятия</button></form>
+{% elif participation_status == 'INVITED' or event.type == 1 %}<form method="post">{% csrf_token %}<button class="btn btn-primary" name="action" value="join">{% if participation_status == 'INVITED' %}Подтвердить участие{% else %}Вступить в мероприятие{% endif %}</button></form>
+{% else %}<p>Требуется приглашение</p>{% endif %}
+{% else %}<p>Мероприятие уже началось. Изменение участия недоступно.</p>{% endif %}
+</section>
+{% if can_share %}<section class="event-panel"><h2>Приглашение</h2><p>Одна общая ссылка для всех получателей.</p><div class="invite-copy"><input class="form-control" readonly id="event-invite-link" value="{{ invite_url }}" aria-label="Ссылка-приглашение"><button type="button" class="btn btn-outline-primary" data-copy-invite="event-invite-link">Скопировать ссылку</button></div>
+{% if share_groups %}<form method="post" class="app-form">{% csrf_token %}<label for="share-group">Пригласить группу</label><select class="form-select" name="group_id" id="share-group">{% for group in share_groups %}<option value="{{ group.pk }}">{{ group.title }}</option>{% endfor %}</select><button class="btn btn-outline-primary" name="action" value="share_group">Отправить приглашение группе</button><p class="form-text">Приглашение появится на странице группы. Автоматического вступления нет.</p></form>{% endif %}
+</section>{% endif %}
+{% if participation_status == 'ORGANIZER' %}<section class="event-panel"><h2>Управление мероприятием</h2>{% if before_start %}<a class="btn btn-outline-primary" href="{% url 'event_edit' event.pk %}">Редактировать</a>{% else %}<p>После начала редактирование недоступно.</p>{% endif %}
+<form method="post" class="app-form">{% csrf_token %}<label><input type="checkbox" name="confirmed" required> Подтверждаю удаление мероприятия. Участники получат уведомление.</label><button class="btn btn-outline-danger" name="action" value="delete">Удалить мероприятие</button></form></section>{% endif %}
+</aside>
+</div>
 {% endblock %}
-
 {% block extra_js %}
-    <script src="{% static 'js/event.js' %}"></script>
-    {{ address | json_script:"alfa" }}
-    {{ event.latitude|default_if_none:""|json_script:"event-latitude" }}
-    {{ event.longitude|default_if_none:""|json_script:"event-longitude" }}
-    <script src="{% static 'js/ya_maps.js' %}?v=20261130d"></script>
+{{ event.address|json_script:"alfa" }}{{ event.latitude|json_script:"event-latitude" }}{{ event.longitude|json_script:"event-longitude" }}
+<script src="{% static 'js/ya_maps.js' %}?v=20261130d"></script><script src="{% static 'js/invitations.js' %}?v=20261201a"></script>
 {% endblock %}

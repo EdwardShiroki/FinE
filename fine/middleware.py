@@ -128,7 +128,7 @@ def async_not_found_page_middleware(get_response):
     if iscoroutinefunction(get_response):
         async def middleware(request):
             response = await get_response(request)
-            if response.status_code != 404:
+            if response.status_code != 404 or getattr(request, 'resolver_match', None) is not None:
                 return response
 
             await sync_to_async(queries.resolve_request_user, thread_sensitive=True)(request)
@@ -144,7 +144,7 @@ def async_not_found_page_middleware(get_response):
 
     def middleware(request):
         response = get_response(request)
-        if response.status_code != 404:
+        if response.status_code != 404 or getattr(request, 'resolver_match', None) is not None:
             return response
 
         queries.resolve_request_user(request)

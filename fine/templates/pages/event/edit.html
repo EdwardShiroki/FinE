@@ -12,6 +12,7 @@
     <h1 class="form-page__title">Редактирование мероприятия</h1>
             <form method="post" enctype="multipart/form-data" class="app-form" id="event-form" action="{% url 'event_edit' event_id %}">
                 {% csrf_token %}
+                <input type="hidden" name="version" value="{{ event_version }}">
                 {% bootstrap_form form %}
                 <div class="map-picker"><div class="map-picker__actions"><button type="button" class="btn btn-outline-primary" id="map-search-address">Найти адрес на карте</button><button type="button" class="btn btn-outline-secondary" id="map-use-location">Моё местоположение</button></div><p class="map-picker__status" id="map-status" role="status">Выберите точку или найдите адрес.</p><div id="map" class="map-picker__canvas" aria-label="Выбор точки мероприятия"></div></div>
                 <button type="submit" class="btn btn-primary">Сохранить</button>

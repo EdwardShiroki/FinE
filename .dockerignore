@@ -11,3 +11,12 @@ fine-docs-html.zip
 *.log
 backups/
 .env
+tmp/
+output/
+fine/tests/
+stress_tests/
+tools/smoke_*.py
+tools/test_*.cjs
+tools/generate_initial_migrations.py
+tools/upgrade_initial_database.sql
+check.py

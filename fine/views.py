@@ -10,6 +10,8 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login as auth_login, logout as auth_logout
 from django.contrib.auth.forms import AuthenticationForm
+from django.core.exceptions import ValidationError, PermissionDenied
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.hashers import make_password
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
@@ -17,6 +19,7 @@ from django.template.defaultfilters import register
 from django.urls import reverse
 from django.utils import timezone
 from django.utils._os import safe_join
+from django.views.decorators.http import require_POST
 
 from fine.cache_utils import (
     clear_session_cache_scope,
@@ -250,6 +253,12 @@ async def _serve_file(document_root: str, path: str):
 async def login_page(request: HttpRequest):
     await _load_request_user(request)
     next_url = request.GET.get("next") or request.POST.get("next") or ""
+    if not next_url and request.session.get('pending_event_invite'):
+        next_url = reverse('continue_invitation')
+    if not next_url and request.session.get('pending_group_invite'):
+        next_url = reverse('group_invitation', args=[request.session['pending_group_invite']])
+    if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        next_url = ''
 
     if request.user.is_authenticated:
         return await _async_redirect(next_url or settings.LOGIN_REDIRECT_URL)
@@ -267,6 +276,7 @@ async def login_page(request: HttpRequest):
     if request.method == 'POST' and await sync_to_async(cache.get)(blocked_key):
         return HttpResponse('Слишком много попыток входа. Повторите через 15 минут.', status=429)
     form = AuthenticationForm(request=request, data=request.POST or None)
+    form.error_messages = {**form.error_messages, 'invalid_login': 'Неверное имя пользователя или пароль'}
     if request.method == "POST" and await _async_form_is_valid(form):
         user = form.get_user()
         if user.is_blocked:
@@ -395,7 +405,12 @@ async def registration_page(request: HttpRequest):
                 last_name='',
                 email=form.cleaned_data["email"],
             )
-            return await _async_redirect("/")
+            target = reverse('login')
+            if request.session.get('pending_event_invite'):
+                target += '?next=' + quote(reverse('continue_invitation'), safe='')
+            elif request.session.get('pending_group_invite'):
+                target += '?next=' + quote(reverse('group_invitation', args=[request.session['pending_group_invite']]), safe='')
+            return await _async_redirect(target)
         context["errors"] = form.errors
 
     context["form"] = form
@@ -416,7 +431,7 @@ async def event_create_page(request: HttpRequest):
             if form.cleaned_data["start_day"] <= form.cleaned_data["finish_day"]:
                 event = await queries.create_event_from_form(request.user, form)
                 await _invalidate_cache(*EVENT_CACHE_ROUTES)
-                return await _async_redirect(reverse("event_commit", kwargs={"event_id": event.id}))
+                return await _async_redirect(reverse("event", kwargs={"event_id": event.id}))
             await _add_error_message(
                 request,
                 "Дата окончания не может быть раньше даты начала.",
@@ -444,28 +459,41 @@ async def event_edit_page(request: HttpRequest, event_id: int):
     context["event"] = event
     form = CreateEvent(request.POST or None, request.FILES or None, instance=event)
 
+    context['event_version'] = request.POST.get('version') if request.method == 'POST' else event.version
+    response_status = 200
     if request.method == "POST" and await _async_form_is_valid(form):
-        context["event"] = await queries.update_event_from_form(event_id, form)
-        await _invalidate_cache(*EVENT_CACHE_ROUTES)
+        from fine.services.events import EventUpdateError
+        try:
+            context["event"] = await queries.update_event_from_form(
+                event_id, form, request.user, request.POST.get('version')
+            )
+            context['event_version'] = context['event'].version
+            await _invalidate_cache(*EVENT_CACHE_ROUTES)
+        except EventUpdateError as exc:
+            form.add_error(None, exc)
+            response_status = exc.status
 
     context["form"] = form
-    return await _async_render(request, "pages/event/edit.html", context)
+    return await _async_render(request, "pages/event/edit.html", context, status=response_status)
 
 
+@require_POST
 async def commit_event_page(request: HttpRequest, event_id: int):
     auth_redirect = await _require_login(request)
     if auth_redirect:
         return auth_redirect
 
     try:
-        await queries.add_user_to_event(request.user, event_id)
-    except Event.DoesNotExist:
-        return await _async_redirect(reverse("event", kwargs={"event_id": event_id}))
+        from fine.services.participation import act
+        await sync_to_async(act, thread_sensitive=True)(request.user, event_id, 'join')
+    except (Event.DoesNotExist, ValidationError, PermissionDenied) as exc:
+        await _add_error_message(request, str(exc))
 
     await _invalidate_cache("event", "menu", "feed", "profile")
     return await _async_redirect(reverse("event", kwargs={"event_id": event_id}))
 
 
+@require_POST
 async def commit_event_group_page(request: HttpRequest, event_id: int, group_id: int):
     auth_redirect = await _require_login(request)
     if auth_redirect:
@@ -473,7 +501,7 @@ async def commit_event_group_page(request: HttpRequest, event_id: int, group_id:
 
     try:
         event = await queries.add_group_members_to_event(request.user, event_id, group_id)
-    except (Event.DoesNotExist, UserGroups.DoesNotExist):
+    except (Event.DoesNotExist, UserGroups.DoesNotExist, ValidationError, PermissionDenied):
         return await _async_redirect("/")
 
     if event is None:
@@ -502,7 +530,10 @@ async def profile_view_page(request: HttpRequest, code: int):
     context["have_request"] = profile_data["have_request"]
 
     if request.method == "POST":
-        await queries.apply_profile_friend_action(request.user, code, request.POST.get("button"))
+        try:
+            await queries.apply_profile_friend_action(request.user, code, request.POST.get("button"))
+        except (ValidationError, PermissionDenied) as exc:
+            await _add_error_message(request, str(exc))
         await _invalidate_cache(*FRIEND_CACHE_ROUTES, "profile")
         return await _async_redirect(f"/profile/{code}")
 
@@ -575,7 +606,10 @@ async def friends_page(request: HttpRequest):
     context["friends_request_by_user_size"] = len(context["friends_request_by_user"])
 
     if request.method == "POST":
-        await queries.apply_friends_action(request.user, request.POST)
+        try:
+            await queries.apply_friends_action(request.user, request.POST)
+        except (ValidationError, PermissionDenied) as exc:
+            await _add_error_message(request, str(exc))
         await _invalidate_cache(*FRIEND_CACHE_ROUTES)
         return await _async_redirect("/friends/")
 
@@ -668,7 +702,10 @@ async def search_friends(request: HttpRequest):
 
     friend_button = request.POST.get("friend_button")
     if friend_button:
-        await queries.create_friend_request(request.user, friend_button)
+        try:
+            await queries.create_friend_request(request.user, friend_button)
+        except (ValidationError, PermissionDenied) as exc:
+            await _add_error_message(request, str(exc))
         await _invalidate_cache(*FRIEND_CACHE_ROUTES)
         return await _async_redirect("/search_friends/")
 
@@ -703,7 +740,12 @@ async def add_to_group_page(request: HttpRequest, group_id: int):
 
     invite = request.POST.get("invite")
     if invite:
-        await queries.invite_user_to_group(request.user, group, invite)
+        try:
+            await queries.invite_user_to_group(request.user, group, invite)
+        except ValidationError as exc:
+            await _add_error_message(request, '; '.join(exc.messages))
+        else:
+            await sync_to_async(messages.success)(request, 'Приглашение отправлено. Пользователь должен принять его в разделе «Группы».')
         await _invalidate_cache(*GROUP_CACHE_ROUTES)
         return await _async_redirect(f"/groups/group/add_to_group/{group_id}")
 

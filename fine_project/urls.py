@@ -16,9 +16,12 @@ Including another URLconf
 from django.urls import path, re_path
 
 from fine_project import settings
-from fine import api, views, moderation_views
+from fine import api, views, moderation_views, invitation_views, event_views, group_views
 
 urlpatterns = [
+    path('invites/events/<str:token>/', invitation_views.event_link, name='event_invitation'),
+    path('invites/continue/', invitation_views.continue_invitation, name='continue_invitation'),
+    path('invites/groups/<str:token>/', invitation_views.group_link, name='group_invitation'),
     path('moderation/', moderation_views.reports, name='moderation_reports'),
     path('moderation/reports/<int:report_id>/', moderation_views.report_detail, name='moderation_report'),
     path('moderation/users/', moderation_views.users, name='moderation_users'),
@@ -38,12 +41,12 @@ urlpatterns = [
          views.commit_event_group_page, name='event_group_commit'),
     path('registration/', views.registration_page, name='register'),
     path('profile/edit/about', views.edit_page, name='edition_about'),
-    path('menu/event/<int:event_id>', views.event_page, name='event'),
+    path('menu/event/<int:event_id>', event_views.detail, name='event'),
     path('friends/', views.friends_page, name='friends'),
     path('search_friends/', views.search_friends, name='search_friends'),
     path('groups/create_group/', views.create_group_page, name='create_group'),
-    path('groups/', views.groups_page, name='groups'),
-    path('groups/group/<int:group_id>/', views.group_page, name='group'),
+    path('groups/', group_views.listing, name='groups'),
+    path('groups/group/<int:group_id>/', group_views.detail, name='group'),
     path('groups/group/add_to_group/<int:group_id>', views.add_to_group_page, name='add_to_group'),
     path('groups/group/remove_from_the_group/<int:group_id>',
          views.remove_from_the_group_page, name='remove_from_the_group'),
@@ -71,6 +74,7 @@ urlpatterns += [
     path('api/events/<int:event_id>', api.event_api, name='api_event'),
     path('api/events/<int:event_id>/join', api.join_event_api, name='api_event_join'),
     path('api/events/<int:event_id>/leave', api.leave_event_api, name='api_event_leave'),
+    path('api/invites/events/redeem', api.redeem_event_invitation_api, name='api_event_invite_redeem'),
     path('api/invites/events/<str:token>', api.event_invite_api, name='api_event_invite'),
     path('api/users/search', api.users_search_api, name='api_users_search'),
     path('api/friend-requests', api.friend_requests_api, name='api_friend_requests'),

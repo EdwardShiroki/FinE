@@ -90,7 +90,7 @@
             const label = object.getAddressLine();
             if (!label) throw new Error('empty');
             const metadata = object.properties.get('metaDataProperty');
-            return {coords, label, precision: metadata?.GeocoderMetaData?.precision};
+            return {coords, label, precision: metadata?.GeocoderMetaData?.precision, kind: metadata?.GeocoderMetaData?.kind};
         });
         if (!signal) return result;
         // Cancels waiting/updates, not the SDK's underlying network request.
@@ -174,7 +174,7 @@
                     const result = await geocode(coords, request.signal);
                     if (request.id !== sequence) return;
                     address.value = selectedAddress = result.label;
-                    place(coords, result.label);
+                    place(feed ? coords : result.coords, result.label);
                     if (feed) storedPoint(coords, result.label);
                     message(feed ? `Точка поиска: ${result.label}` : 'Адрес найден. Можно сохранить мероприятие.');
                 } catch (error) {
@@ -195,7 +195,7 @@
                 try {
                     const result = await geocode(query, request.signal);
                     if (request.id !== sequence) return;
-                    if (result.precision && !['exact', 'number'].includes(result.precision)) throw new Error('ambiguous');
+                    if (['country', 'province', 'area', 'district', 'locality'].includes(result.kind) || (result.kind === 'house' && result.precision && !['exact', 'number'].includes(result.precision))) throw new Error('ambiguous');
                     address.value = selectedAddress = result.label;
                     place(result.coords, result.label);
                     if (feed) storedPoint(result.coords, result.label);

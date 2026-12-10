@@ -133,6 +133,12 @@ class CreateEvent(ModelForm):
             cleaned['ends_at'] = finish
         if cleaned.get('latitude') is None or cleaned.get('longitude') is None:
             self.add_error('address', 'Выберите однозначную точку мероприятия на карте.')
+        elif cleaned.get('address') and not self.errors:
+            from fine.services.geocoding import validate_event_location
+            try:
+                validate_event_location(cleaned['address'], cleaned['latitude'], cleaned['longitude'], self.instance if self.instance.pk else None)
+            except forms.ValidationError as exc:
+                self.add_error('address', exc)
         return cleaned
 
 

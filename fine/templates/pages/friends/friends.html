@@ -109,12 +109,12 @@
                                     <button type="submit"
                                             value="{{ i.id }}"
                                             name="accept_from_request"
-                                            class="btn btn-success min_pad min_pad_btn special-margin">Accept
+                                            class="btn btn-success min_pad min_pad_btn special-margin">Принять
                                     </button>
                                     <button type="submit"
                                             value="{{ i.id }}"
                                             name="cancel_from_request"
-                                            class="btn btn-danger min_pad min_pad_btn">Cancel
+                                            class="btn btn-danger min_pad min_pad_btn">Отклонить
                                     </button>
                                 </form>
                             </div>
@@ -146,7 +146,7 @@
                             <div class="card-body">
                                 <form method="post">
                                     {% csrf_token %}
-                                    <button class="btn btn-danger w-100 min_pad_btn" type="submit" value="{{ i.id }}" name="cancel_to_request">Cancel
+                                    <button class="btn btn-danger w-100 min_pad_btn" type="submit" value="{{ i.id }}" name="cancel_to_request">Отменить запрос
                                     </button>
                                 </form>
                             </div>
@@ -161,4 +161,3 @@
 {% block extra_js %}
 <script src="{% static 'js/tabs.js' %}"></script>
 {% endblock %}
-

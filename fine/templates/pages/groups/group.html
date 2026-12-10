@@ -1,7 +1,8 @@
 {% extends 'base/base.html' %}
-{% load bootstrap5 %}
+{% load bootstrap5 static %}
 
 {% block extra_js %}
+    <script src="{% static 'js/invitations.js' %}?v=20261201a"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js"
             integrity="sha384-MrcW6ZMFYlzcLA8Nl+NtUVF0sA7MsXsP1UyJoMp4YLEuNSfAP+JcXn/tWtIaxVXM"
             crossorigin="anonymous"></script>
@@ -11,20 +12,21 @@
 {% block extra_css %}
 
     <link rel="stylesheet" href="{% static 'css/profile.css' %}?v=20260414a"/>
+    <link rel="stylesheet" href="{% static 'css/event_detail.css' %}?v=20261201a"/>
 {% endblock %}
 
 {% block content %}
 
-    <div class="card text-center">
-        <div class="card-body">
-            <h5 class="card-title">{{ group.title }}</h5>
-            <p class="card-text">{{ group.description }}</p>
-        </div>
-        <div class="card-footer text-body-secondary">
-            Создатель: {{ group.founder }}
-        </div>
-    </div>
+    <section class="event-panel">
+        <h1>{{ group.title }}</h1>
+        <p class="event-description">{{ group.description }}</p>
+        <p>Создатель: <a href="{% url 'profile' code=group.founder_id %}">{{ group.founder.display_name }} · @{{ group.founder.username }}</a></p>
+    </section>
     <hr>
+
+    <p>Ваша роль: {{ group.viewer_role }} · Участников: {{ group.member_count }} из 50</p>
+    {% if invite_url %}<section class="event-panel"><h2>Ссылка-приглашение группы</h2><div class="invite-copy"><input class="form-control" id="group-invite-link" readonly value="{{ invite_url }}" aria-label="Ссылка-приглашение группы"><button type="button" class="btn btn-outline-primary" data-copy-invite="group-invite-link">Скопировать ссылку</button></div><p>Пользователь должен самостоятельно подтвердить вступление.</p></section>{% endif %}
+    <section class="event-panel"><h2>Приглашения на мероприятия</h2>{% for invitation in event_invitations %}<article><a href="{% url 'event_invitation' invitation.event.invite_token %}">{{ invitation.event.name }}</a><p>{{ invitation.event.effective_starts_at|date:'d.m.Y H:i' }} · Пригласил @{{ invitation.author.username }}</p><p>Откройте приглашение и подтвердите участие самостоятельно.</p></article>{% empty %}<p>Приглашений на мероприятия пока нет.</p>{% endfor %}</section>
 
     <div class="d-grid gap-2 col-6 mx-auto">
         <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#ModalScrollable">

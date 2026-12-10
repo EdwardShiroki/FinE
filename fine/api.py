@@ -5,7 +5,7 @@ from functools import wraps
 
 from django.contrib.auth import authenticate, login, logout
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ValidationError, PermissionDenied
 from fine import validators
 from fine.throttle import allow
 from django.contrib.auth import get_user_model
@@ -13,7 +13,9 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.utils import timezone
+from django.urls import reverse
 from django.utils.dateparse import parse_date, parse_datetime
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods
 
 from fine.models import (
@@ -101,6 +103,7 @@ def event_dto(event, viewer=None, distance_km=None):
         "organizer": user_dto(event.author), "participant_count": participant_count(event),
         "own_status": own, "distance_km": round(distance_km, 1) if distance_km is not None else None,
         "version": event.version,
+        "invite_path": reverse('event_invitation', args=[event.invite_token]) if own in ('JOINED', 'ORGANIZER') else None,
     }
 
 
@@ -175,7 +178,14 @@ def login_api(request):
     login(request, user)
     cache.delete(attempt_key)
     request.session["session_version"] = user.session_version
-    return JsonResponse({"user": user_dto(user), "return_target": data.get("return_target") or "/"})
+    target = data.get('return_target') or '/'
+    if not isinstance(target, str) or not url_has_allowed_host_and_scheme(
+        target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        target = '/'
+    if request.session.get('pending_event_invite'):
+        target = reverse('continue_invitation')
+    return JsonResponse({"user": user_dto(user), "return_target": target})
 
 
 @require_http_methods(["POST"])
@@ -202,6 +212,7 @@ def profile_me_api(request):
 
 
 @require_http_methods(["GET"])
+@api_login_required
 def feed_api(request):
     try:
         lat, lon = float(request.GET["lat"]), float(request.GET["lon"])
@@ -278,6 +289,10 @@ def _event_input(data, existing=None):
     for key, limit in [('latitude', 90), ('longitude', 180)]:
         if key in data and (isinstance(data[key], bool) or not -limit <= float(data[key]) <= limit):
             raise ValueError("Координаты вне допустимого диапазона")
+    from fine.services.geocoding import validate_event_location
+    validate_event_location(data.get('address', existing.address if existing else ''),
+                            float(data.get('latitude', existing.latitude if existing else 0)),
+                            float(data.get('longitude', existing.longitude if existing else 0)), existing)
     result["starts_at"], result["ends_at"] = starts, ends
     return result
 
@@ -296,34 +311,43 @@ def events_api(request):
                 finish_day=data["ends_at"].date(), author=request.user,
             )
             EventParticipation.objects.create(event=event, user=request.user, status=EventParticipation.Status.ORGANIZER)
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, ValidationError) as exc:
         return error(str(exc))
     return JsonResponse(event_dto(event, request.user), status=201)
 
 
 @require_http_methods(["GET", "PATCH", "DELETE"])
+@api_login_required
 def event_api(request, event_id):
     event = Event.objects.filter(id=event_id, status=True, deleted_at__isnull=True).select_related("author").first()
     if event is None:
         return error("Мероприятие не найдено", 404, "not_found")
     if request.method == "GET":
         return JsonResponse(event_dto(event, request.user))
-    if not request.user.is_authenticated:
-        return error("Требуется вход", 401, "authentication_required")
     if event.author_id != request.user.id:
         return error("Недостаточно прав", 403, "forbidden")
     if request.method == "PATCH":
         if timezone.now() >= event.effective_starts_at:
             return error("Начавшееся мероприятие нельзя изменить", 409, "event_started")
         try:
-            data = _event_input(payload(request), event)
+            from fine.services.events import EventUpdateError, parse_version, update_event
+            body = payload(request)
+            expected_version = request.headers.get('If-Match', body.get('version'))
+            if isinstance(expected_version, str):
+                expected_version = expected_version.strip('"')
+            expected_version = parse_version(expected_version)
+            if expected_version != event.version:
+                raise EventUpdateError('Мероприятие изменилось. Обновите страницу и повторите изменения.', code='version_conflict')
+            data = _event_input(body, event)
+            changes = {}
             for source, target in [("name", "name"), ("description", "description"), ("category", "entertainment_type"), ("format", "type"), ("address", "address"), ("latitude", "latitude"), ("longitude", "longitude")]:
                 if source in data:
-                    setattr(event, target, data[source])
-            event.starts_at, event.ends_at = data["starts_at"], data["ends_at"]
-            event.start_day, event.finish_day = data["starts_at"].date(), data["ends_at"].date()
-            event.version += 1
-            event.save()
+                    changes[target] = data[source]
+            changes.update(starts_at=data['starts_at'], ends_at=data['ends_at'],
+                           start_day=data['starts_at'].date(), finish_day=data['ends_at'].date())
+            event = update_event(request.user, event_id, changes, expected_version)
+        except EventUpdateError as exc:
+            return error('; '.join(exc.messages), exc.status, exc.code)
         except (TypeError, ValueError, ValidationError) as exc:
             return error(str(exc))
         return JsonResponse(event_dto(event, request.user))
@@ -333,52 +357,42 @@ def event_api(request, event_id):
         return error(str(exc))
     if not confirmed:
         return error("Требуется явное подтверждение", 409, "confirmation_required")
-    with transaction.atomic():
-        event = Event.objects.select_for_update().get(pk=event_id)
-        if event.is_deleted:
-            return error('Мероприятие уже удалено', 409, 'target_already_unavailable')
-        recipients = User.objects.filter(event_participations__event=event, event_participations__status=EventParticipation.Status.JOINED).exclude(id=request.user.id)
-        Notification.objects.bulk_create([Notification(recipient=u, kind=Notification.Kind.EVENT_DELETED, event_title=event.name, event_starts_at=event.starts_at, deleted_by_moderator=False) for u in recipients])
-        event.status, event.deleted_at, event.invite_token = False, timezone.now(), new_token_value()
-        event.save(update_fields=["status", "deleted_at", "invite_token", "updated_at"])
+    response = _participation_action(request, event_id, 'delete', confirmed=True)
+    if response is not None:
+        return response
     return JsonResponse({}, status=204)
 
 
-def new_token_value():
-    from fine.models import new_token
-    return new_token()
+def _participation_action(request, event_id, action, confirmed=False):
+    from fine.services.participation import act
+    try:
+        act(request.user, event_id, action, confirmed)
+    except Event.DoesNotExist:
+        return error('Мероприятие недоступно', 404, 'not_found')
+    except PermissionDenied as exc:
+        return error(str(exc), 403, 'forbidden')
+    except ValidationError as exc:
+        invitation_required = action == 'join' and 'Требуется приглашение' in exc.messages
+        return error('; '.join(exc.messages), 403 if invitation_required else 409,
+                     'invite_required' if invitation_required else 'event_conflict')
+    return None
 
 
 @require_http_methods(["POST"])
 @api_login_required
 def join_event_api(request, event_id):
-    event = Event.objects.filter(id=event_id, status=True, deleted_at__isnull=True).first()
-    if not event:
-        return error("Мероприятие не найдено", 404, "not_found")
-    if event.author_id == request.user.id:
-        return error("Организатор уже участвует", 409, "organizer")
-    if event.effective_starts_at <= timezone.now():
-        return error('Мероприятие уже началось', 409)
-    participation = EventParticipation.objects.filter(event=event, user=request.user).first()
-    if event.type == Event.Type.CLOSE and (not participation or participation.status != EventParticipation.Status.INVITED):
-        return error("Для закрытого мероприятия нужна ссылка-приглашение", 403, "invite_required")
-    EventParticipation.objects.update_or_create(event=event, user=request.user, defaults={"status": EventParticipation.Status.JOINED})
-    event.members.add(request.user)
+    response = _participation_action(request, event_id, 'join')
+    if response is not None:
+        return response
     return JsonResponse({"status": EventParticipation.Status.JOINED})
 
 
 @require_http_methods(["POST"])
 @api_login_required
 def leave_event_api(request, event_id):
-    event = Event.objects.filter(id=event_id, status=True).first()
-    if not event:
-        return error("Мероприятие не найдено", 404, "not_found")
-    if event.author_id == request.user.id:
-        return error("Организатор не может выйти", 409, "organizer")
-    if timezone.now() >= event.effective_starts_at:
-        return error("После начала выйти нельзя", 409, "event_started")
-    EventParticipation.objects.filter(event=event, user=request.user).delete()
-    event.members.remove(request.user)
+    response = _participation_action(request, event_id, 'leave')
+    if response is not None:
+        return response
     return JsonResponse({"status": None})
 
 
@@ -386,12 +400,22 @@ def leave_event_api(request, event_id):
 def event_invite_api(request, token):
     event = Event.objects.filter(invite_token=token, status=True, deleted_at__isnull=True).first()
     if not event:
-        return error("Ссылка недействительна", 404, "not_found")
-    if request.user.is_authenticated and event.author_id != request.user.id:
-        EventParticipation.objects.get_or_create(event=event, user=request.user, defaults={"status": EventParticipation.Status.INVITED})
-    else:
-        request.session["pending_event_invite"] = token
-    return JsonResponse({"event_id": event.id, "requires_login": not request.user.is_authenticated, "format": event.get_type_display()})
+        return error("Мероприятие недоступно", 404, "not_found")
+    request.session["pending_event_invite"] = token
+    return JsonResponse({"event_id": event.id, "requires_login": not request.user.is_authenticated, "format": event.get_type_display(), 'continue_url': reverse('continue_invitation')})
+
+
+@require_http_methods(['POST'])
+@api_login_required
+def redeem_event_invitation_api(request):
+    from fine.services.invitations import redeem_event
+    token = request.session.get('pending_event_invite')
+    try:
+        event = redeem_event(request.user, token)
+    except ValidationError as exc:
+        return error('; '.join(exc.messages), 404, 'not_found')
+    request.session.pop('pending_event_invite', None)
+    return JsonResponse(event_dto(event, request.user))
 
 
 @require_http_methods(["GET"])
@@ -414,30 +438,25 @@ def friend_requests_api(request):
         return error("Пользователь не найден", 404, "not_found")
     if target.id == request.user.id:
         return error("Нельзя добавить себя", 409, "self_friend")
-    reverse = Friends.objects.filter(from_user=target, to_user=request.user, waiting=True).first()
-    if reverse:
-        return accept_friend_request(request, reverse.id)
     try:
-        relation = Friends.objects.create(from_user=request.user, to_user=target, waiting=True)
-    except IntegrityError:
-        return error("Запрос или дружба уже существует", 409, "already_exists")
+        from fine.services.queries import send_friend_request
+        relation = send_friend_request(request.user, target.pk)
+    except (IntegrityError, ValidationError):
+        return error("Запрос или дружба уже существует. Примите входящий запрос отдельно.", 409, "already_exists")
     return JsonResponse({"id": relation.id, "user": user_dto(target), "status": "PENDING"}, status=201)
 
 
 @require_http_methods(["POST"])
 @api_login_required
 def accept_friend_request(request, request_id):
-    with transaction.atomic():
-        relation = Friends.objects.select_for_update().filter(id=request_id, to_user=request.user, waiting=True).select_related("from_user").first()
-        if not relation:
-            return error("Запрос не найден", 404, "not_found")
-        list(User.objects.select_for_update().filter(pk__in=[request.user.pk, relation.from_user_id]).order_by('pk'))
-        if any(Friends.objects.filter(from_user_id=uid, waiting=False).count() >= 200 for uid in [request.user.pk, relation.from_user_id]):
-            return error("Достигнут лимит 200 друзей", 409, "friend_limit")
-        relation.waiting = False
-        relation.save(update_fields=["waiting"])
-        Friends.objects.get_or_create(from_user=request.user, to_user=relation.from_user, defaults={"waiting": False})
-    return JsonResponse({"user": user_dto(relation.from_user), "status": "FRIEND"})
+    from fine.services.queries import accept_friend
+    try:
+        friend = accept_friend(request.user, request_id)
+    except Friends.DoesNotExist:
+        return error('Запрос не найден', 404, 'not_found')
+    except PermissionDenied as exc:
+        return error(str(exc), 409, 'friend_limit')
+    return JsonResponse({"user": user_dto(friend), "status": "FRIEND"})
 
 
 @require_http_methods(["GET", "POST"])
@@ -446,7 +465,7 @@ def accept_friend_request(request, request_id):
 def groups_api(request):
     if request.method == "GET":
         groups = UserGroups.objects.filter(Q(founder=request.user) | Q(members=request.user), deleted_at__isnull=True).distinct()
-        return JsonResponse({"items": [{"id": g.id, "title": g.title, "owner_id": g.founder_id} for g in groups]})
+        return JsonResponse({"items": [{"id": g.id, "title": g.title, "owner_id": g.founder_id, 'participant_count': g.members.exclude(pk=g.founder_id).count()+1, 'role': 'OWNER' if g.founder_id == request.user.pk else 'MEMBER'} for g in groups]})
     try:
         data = payload(request)
         title = str(data.get("title", "")).strip()
@@ -455,7 +474,7 @@ def groups_api(request):
     validators.group_title(title)
     validators.group_description(data.get('description', ''))
     if not 3 <= len(title) <= 60:
-        return error("Название должно содержать 1–100 символов")
+        return error("Название должно содержать 3–60 символов")
     User.objects.select_for_update().get(pk=request.user.pk)
     if UserGroups.objects.filter(Q(founder=request.user) | Q(members=request.user), deleted_at__isnull=True).distinct().count() >= 20:
         return error("Достигнут лимит 20 групп", 409, "group_limit")
@@ -475,30 +494,25 @@ def group_invitations_api(request, group_id):
         return error("Пользователь не найден", 404, "not_found")
     if not Friends.objects.filter(from_user=request.user, to_user=invitee, waiting=False).exists():
         return error("Приглашать можно только друзей", 409, "not_friend")
-    invitation, _ = GroupInvitation.objects.get_or_create(group=group, inviter=request.user, invitee=invitee)
+    from fine.services.invitations import invite_to_group
+    try:
+        invitation = invite_to_group(request.user, group.pk, invitee.pk)
+    except ValidationError as exc:
+        return error('; '.join(exc.messages), 409)
     return JsonResponse({"id": invitation.id, "group_id": group.id, "invitee": user_dto(invitee)}, status=201)
 
 
 @require_http_methods(["POST"])
 @api_login_required
 def accept_group_invitation_api(request, invitation_id):
-    with transaction.atomic():
-        invitation = GroupInvitation.objects.select_for_update().filter(id=invitation_id, invitee=request.user, accepted_at__isnull=True).select_related("group").first()
-        if not invitation:
-            return error("Приглашение не найдено", 404, "not_found")
-        group = UserGroups.objects.select_for_update().get(id=invitation.group_id)
-        User.objects.select_for_update().get(pk=request.user.pk)
-        if group.deleted_at:
-            return error('Группа недоступна', 404)
-        if group.founder_id == request.user.pk or group.members.filter(pk=request.user.pk).exists():
-            return error('Вы уже в группе', 409)
-        if group.members.exclude(pk=group.founder_id).count() + 1 >= 50:
-            return error("В группе уже 50 участников", 409, "member_limit")
-        if UserGroups.objects.filter(Q(founder=request.user) | Q(members=request.user), deleted_at__isnull=True).distinct().count() >= 20:
-            return error("Достигнут лимит 20 групп", 409, "group_limit")
-        group.members.add(request.user)
-        invitation.accepted_at = timezone.now()
-        invitation.save(update_fields=["accepted_at"])
+    from fine.services.invitations import accept_group
+    invitation = GroupInvitation.objects.filter(pk=invitation_id, invitee=request.user, accepted_at__isnull=True).first()
+    if not invitation:
+        return error('Приглашение не найдено', 404, 'not_found')
+    try:
+        group = accept_group(request.user, invitation.group_id, invitation.pk)
+    except ValidationError as exc:
+        return error('; '.join(exc.messages), 409)
     return JsonResponse({"id": group.id, "title": group.title})
 
 

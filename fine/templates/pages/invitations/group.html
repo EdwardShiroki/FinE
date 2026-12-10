@@ -1,0 +1,4 @@
+{% extends 'base/base.html' %}
+{% block content %}<section class="form-page"><h1>Приглашение в группу</h1><h2>{{ invited_group.title }}</h2><p>{{ invited_group.description }}</p>
+{% if request.user.is_authenticated %}<p>Вы не будете добавлены автоматически. Подтвердите вступление.</p><form method="post">{% csrf_token %}<button class="btn btn-primary" type="submit">Вступить в группу</button></form>
+{% else %}<p>Войдите или зарегистрируйтесь, затем подтвердите вступление.</p><a class="btn btn-primary" href="{% url 'login' %}">Войти</a><a class="btn btn-outline-primary" href="{% url 'register' %}">Зарегистрироваться</a>{% endif %}</section>{% endblock %}
