@@ -1,6 +1,7 @@
 """Read the normative catalog and aggregate pytest evidence per requirement."""
 
 import json
+from collections import Counter
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name("requirements.json").read_text())
@@ -42,7 +43,9 @@ def status_for_exception(exc):
     }.get(type(exc), "product_violation")
 
 
-def write_matrix(output, selected=(), results=(), infrastructure=None):
+def write_matrix(
+    output, selected=(), results=(), infrastructure=None, exit_status=None
+):
     rows = {
         key: {"id": key, "expected": expected, "cases": []}
         for key, expected in REQUIREMENTS.items()
@@ -52,7 +55,7 @@ def write_matrix(output, selected=(), results=(), infrastructure=None):
             rows[key]["cases"].append(result)
     for row in rows.values():
         statuses = {case["status"] for case in row["cases"]}
-        if infrastructure and not statuses:
+        if infrastructure and (not statuses or statuses == {"not_run"}):
             statuses.add("infrastructure_error")
         row["status"] = next(
             (state for state in STATUSES if state in statuses), "not_run"
@@ -60,6 +63,8 @@ def write_matrix(output, selected=(), results=(), infrastructure=None):
     payload = {
         "specification": CATALOG["specification"],
         "infrastructure": infrastructure,
+        "pytest_exit_status": exit_status,
+        "summary": dict(Counter(row["status"] for row in rows.values())),
         "selected_tests": sorted(selected),
         "requirements": list(rows.values()),
         "tests": sorted(results, key=lambda case: case["id"]),
@@ -70,6 +75,12 @@ def write_matrix(output, selected=(), results=(), infrastructure=None):
     lines = ["# Матрица соответствия FinE", ""]
     if infrastructure:
         lines.extend([f"Ошибка стенда: {infrastructure}", ""])
+    lines.append(
+        " · ".join(
+            f"{key} {count}" for key, count in sorted(payload["summary"].items())
+        )
+    )
+    lines.append("")
     lines.extend(["| ФТ | Результат | Проверки |", "| --- | --- | --- |"])
     for row in rows.values():
         tests = "<br>".join(

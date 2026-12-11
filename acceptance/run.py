@@ -222,6 +222,7 @@ def prepare_dependencies(mode, output):
             with path.open("wb") as file:
                 result = subprocess.run(
                     [sys.executable, "-m", f"acceptance.{module}"],
+                    check=False,
                     stdout=file,
                     stderr=subprocess.STDOUT,
                     timeout=300,
