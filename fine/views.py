@@ -291,7 +291,7 @@ async def login_page(request: HttpRequest):
         return await _async_redirect(next_url or settings.LOGIN_REDIRECT_URL)
 
     if request.method == 'POST' and not await sync_to_async(allow)(attempt_key, 9, 300):
-        await sync_to_async(cache.set)(blocked_key, True, 900)
+        await sync_to_async(cache.set)(blocked_key, True, settings.LOGIN_BLOCK_TTL_SECONDS)
     context["form"] = form
     context["next"] = next_url
     return await _async_render(request, "registration/login.html", context)

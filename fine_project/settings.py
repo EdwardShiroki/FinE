@@ -189,6 +189,8 @@ def env_int(name, default):
     return int(os.environ.get(name, default))
 
 
+LOGIN_BLOCK_TTL_SECONDS = env_int("LOGIN_BLOCK_TTL_SECONDS", 900)
+
 IS_TEST_RUN = "test" in sys.argv
 CACHE_REDIS_URL = os.environ.get("CACHE_REDIS_URL", "redis://redis:6379/1")
 

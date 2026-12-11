@@ -3,6 +3,7 @@ import math
 from datetime import timedelta
 from functools import wraps
 
+from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.core.cache import cache
 from django.core.exceptions import ValidationError, PermissionDenied
@@ -171,7 +172,7 @@ def login_api(request):
     user = authenticate(request, username=username, password=data.get("password"))
     if user is None:
         if not allow(attempt_key, 9, 300):
-            cache.set(blocked_key, True, timeout=900)
+            cache.set(blocked_key, True, timeout=settings.LOGIN_BLOCK_TTL_SECONDS)
         return error("Неверное имя пользователя или пароль", 401, "invalid_credentials")
     if user.is_blocked:
         return error("Учётная запись заблокирована", 403, "account_blocked")
