@@ -96,16 +96,11 @@ def redis_ready(port):
             return False
 
 
-def run_inside(parent_namespace, output, mode, argv):
+def run_inside(parent_namespace, output, mode, tmp, argv):
     verify_namespace(parent_namespace)
     from acceptance.traceability import write_matrix
 
     with contextlib.ExitStack() as stack:
-        tmp = Path(
-            stack.enter_context(
-                tempfile.TemporaryDirectory(prefix="fine-at-", dir="/tmp")
-            )
-        )
         pg_socket = tmp / "pg"
         pg_socket.mkdir()
         (tmp / "static").symlink_to(ROOT / "fine" / "static", target_is_directory=True)
@@ -242,8 +237,8 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "_bootstrap":
         namespace_stage()
     if len(sys.argv) > 1 and sys.argv[1] == "_inside":
-        _, parent_namespace, output, mode, *argv = sys.argv[1:]
-        return run_inside(parent_namespace, Path(output), mode, argv)
+        _, parent_namespace, output, mode, tmp, *argv = sys.argv[1:]
+        return run_inside(parent_namespace, Path(output), mode, Path(tmp), argv)
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("all", "api", "e2e"))
@@ -258,47 +253,60 @@ def main():
     output.mkdir(parents=True)
     print(f"Acceptance artifacts: {output}", flush=True)
     prepare_dependencies(options.mode, output)
-    command = [
-        "unshare",
-        "--user",
-        "--map-root-user",
-        "--net",
-        "--pid",
-        "--fork",
-        "--kill-child",
-        "--mount-proc",
-        sys.executable,
-        "-m",
-        "acceptance.run",
-        "_bootstrap",
-        str(os.getuid()),
-        str(os.getgid()),
-        pid_namespace(),
-        str(output),
-        options.mode,
-        *options.pytest_args,
-    ]
-    log = output / "runner.log"
-    try:
-        # Keep pytest interactive while preserving preflight errors.
-        with log.open("w") as file:
-            process = subprocess.Popen(command, stderr=subprocess.PIPE, text=True)
-            stack_signals = (signal.SIGINT, signal.SIGTERM)
-            handlers = {
-                sig: signal.signal(sig, lambda number, _: process.send_signal(number))
-                for sig in stack_signals
-            }
-            try:
-                for line in process.stderr:
-                    file.write(line)
-                    sys.stderr.write(line)
-                code = process.wait()
-            finally:
-                for sig, previous in handlers.items():
-                    signal.signal(sig, previous)
-    except OSError as exc:
-        log.write_text(f"{exc}\n")
-        code = 2
+    with tempfile.TemporaryDirectory(prefix="fine-at-", dir="/tmp") as tmp:
+        command = [
+            "unshare",
+            "--user",
+            "--map-root-user",
+            "--net",
+            "--pid",
+            "--fork",
+            "--kill-child",
+            "--mount-proc",
+            sys.executable,
+            "-m",
+            "acceptance.run",
+            "_bootstrap",
+            str(os.getuid()),
+            str(os.getgid()),
+            pid_namespace(),
+            str(output),
+            options.mode,
+            tmp,
+            *options.pytest_args,
+        ]
+        log = output / "runner.log"
+        try:
+            # Keep pytest interactive while preserving preflight errors.
+            with log.open("w") as file:
+                process = subprocess.Popen(command, stderr=subprocess.PIPE, text=True)
+                interrupted = 0
+
+                def terminate_namespace(number, _):
+                    nonlocal interrupted
+                    interrupted = number
+                    # unshare --kill-child kills the namespace init when its
+                    # supervisor dies. The outer runner can then clean its files.
+                    process.kill()
+
+                stack_signals = (signal.SIGINT, signal.SIGTERM)
+                handlers = {
+                    sig: signal.signal(sig, terminate_namespace)
+                    for sig in stack_signals
+                }
+                try:
+                    for line in process.stderr:
+                        file.write(line)
+                        sys.stderr.write(line)
+                    code = process.wait()
+                    if interrupted:
+                        code = 128 + interrupted
+                finally:
+                    for sig, previous in handlers.items():
+                        signal.signal(sig, previous)
+        except OSError as exc:
+            log.write_text(f"{exc}\n")
+            code = 2
     if not (output / "matrix.json").exists():
         from acceptance.traceability import write_matrix
 

@@ -95,6 +95,7 @@ async def test_crashed_xdist_worker_releases_its_live_app(
         "FINE_AT_OUTPUT": str(child_output),
         "FINE_AT_ROOT": str(frozen_root),
         "FINE_CRASH_MANIFEST": str(manifest),
+        "FINE_AT_MODE": "all",
     }
     # Keep the inner worker's namespace and data services. Its independent
     # pytest controller must notice the loss and reap the per-worker resources.
