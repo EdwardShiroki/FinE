@@ -1,0 +1,58 @@
+[workspace]
+name = "fine-acceptance"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "3.11.*"
+postgresql = ">=17,<18"
+redis-server = ">=7,<8"
+openssl = ">=3,<4"
+libfaketime = "0.9.8.*"
+nss = ">=3,<4"
+nspr = ">=4,<5"
+libglib = ">=2.80,<3"
+dbus = ">=1.14,<2"
+atk = ">=2.38,<3"
+at-spi2-core = ">=2.50,<3"
+libcups = ">=2,<3"
+expat = ">=2,<3"
+libxcb = ">=1.16,<2"
+libxkbcommon = ">=1.7,<2"
+xorg-libx11 = ">=1.8,<2"
+xorg-libxcomposite = ">=0.4,<1"
+xorg-libxdamage = ">=1.1,<2"
+xorg-libxext = ">=1.3,<2"
+xorg-libxfixes = ">=6,<7"
+xorg-libxrandr = ">=1.5,<2"
+libdrm = ">=2,<3"
+libegl = ">=1,<2"
+mesalib = ">=25,<27"
+alsa-lib = ">=1.2,<2"
+cairo = ">=1.18,<2"
+pango = ">=1.54,<2"
+
+[pypi-dependencies]
+django = "==5.2.13"
+django-redis = "==5.4.0"
+pillow = "==9.4.0"
+gunicorn = "==20.1.0"
+setuptools = ">=75,<81"  # Gunicorn 20.1 imports pkg_resources.
+uvicorn = "==0.30.6"
+psycopg2-binary = "==2.9.6"
+whitenoise = "==6.4.0"
+pytest = ">=8,<9"
+pytest-asyncio = ">=0.26,<2"
+pytest-xdist = ">=3,<4"
+httpx = ">=0.28,<1"
+aiohttp = ">=3.12,<4"
+playwright = ">=1.51,<2"
+ruff = ">=0.12,<1"
+
+[tasks]
+test = "python -m acceptance.run all"
+test-api = "python -m acceptance.run api"
+test-e2e = "python -m acceptance.run e2e"
+browser-install = "python -m acceptance.browser_install"
+fmt = "ruff format acceptance"
+fmt-check = "ruff format --check acceptance"

@@ -372,3 +372,7 @@ backups/
 *[Ff][Ss]*.docx
 *[Ff][Ss]*.md
 ~$*
+
+# Local acceptance tooling and private task records
+/.pixi/
+/.codex/agent-state/
