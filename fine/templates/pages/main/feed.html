@@ -38,7 +38,7 @@
         <select name="sort">
             <option value="date" {% if feed.sort == 'date' %}selected{% endif %}>По дате</option>
             <option value="distance" {% if feed.sort == 'distance' %}selected{% endif %}>По расстоянию</option>
-            <option value="participants" {% if feed.sort == 'participants' %}selected{% endif %}>По участникам</option>
+            <option value="participants" {% if feed.sort == 'participants' %}selected{% endif %}>По количеству участников</option>
         </select>
     </label>
     <button class="btn btn-primary" type="submit">Показать</button>
