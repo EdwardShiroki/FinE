@@ -12,7 +12,7 @@ from fine.throttle import allow
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.urls import reverse
 from django.utils.dateparse import parse_date, parse_datetime
@@ -193,7 +193,7 @@ def login_api(request):
 @api_login_required
 def logout_api(request):
     logout(request)
-    return JsonResponse({}, status=204)
+    return HttpResponse(status=204)
 
 
 @require_http_methods(["GET", "PATCH"])
