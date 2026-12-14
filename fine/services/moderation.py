@@ -45,8 +45,7 @@ def _revoke_sessions(user_id):
 def resolve_report(actor_id, report_id, action, comment='', confirmed=False):
     if not isinstance(comment, str):
         raise ModerationError('Комментарий должен быть текстом.', 400, 'invalid_comment')
-    comment = comment.strip(' ')
-    validators.moderator_comment(comment)
+    comment = validators.moderator_comment(comment)
     snapshot = Report.objects.filter(pk=report_id).values('target_user_id', 'target_event_id').first()
     if snapshot is None:
         raise ModerationError('Жалоба не найдена.', 404, 'not_found')

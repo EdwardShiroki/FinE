@@ -58,6 +58,7 @@ class UserSettings(models.Model):
     user = models.OneToOneField(to=get_user_model(), on_delete=models.CASCADE)
     search_latitude = models.FloatField(blank=True, null=True)
     search_longitude = models.FloatField(blank=True, null=True)
+    search_location_label = models.CharField(max_length=200, blank=True, default="")
     search_radius_km = models.PositiveSmallIntegerField(default=10, validators=[MinValueValidator(1), MaxValueValidator(100)])
 
     class Meta:

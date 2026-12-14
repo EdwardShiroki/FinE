@@ -70,6 +70,7 @@ urlpatterns += [
     path('api/auth/logout', api.logout_api, name='api_logout'),
     path('api/profile/me', api.profile_me_api, name='api_profile_me'),
     path('api/feed', api.feed_api, name='api_feed'),
+    path('api/feed/geocode', api.feed_geocode_api, name='api_feed_geocode'),
     path('api/events', api.events_api, name='api_events'),
     path('api/events/<int:event_id>', api.event_api, name='api_event'),
     path('api/events/<int:event_id>/join', api.join_event_api, name='api_event_join'),

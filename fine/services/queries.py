@@ -2,9 +2,9 @@ from asgiref.sync import sync_to_async
 from django.db.models import Q
 from django.utils import timezone
 
-import math
-
+from fine import validators
 from fine.models import Event, EventParticipation, Friends, Report, User, UserGroups, GroupInvitation, GroupEventInvite
+from fine.services.geocoding import distance_km
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.core.exceptions import ValidationError
@@ -137,23 +137,18 @@ async def get_feed_data(params):
         if params['entertainment_type'] not in {str(v) for v in range(7)}:
             return [], {'error': 'Неизвестная категория'}
         queryset = queryset.filter(entertainment_type=params["entertainment_type"])
-    from django.utils.dateparse import parse_date
     try:
-        dates = [parse_date(params.get(key, '')) for key in ('date_from', 'date_to')]
-        if any(params.get(key) and not value for key, value in zip(('date_from', 'date_to'), dates)):
-            raise ValueError
-        if all(dates) and not 0 <= (dates[1] - dates[0]).days <= 365:
-            raise ValueError
-    except ValueError:
-        return [], {'error': 'Некорректный диапазон дат'}
+        date_from, date_to = validators.feed_dates(params.get('date_from'), params.get('date_to'))
+    except ValidationError as exc:
+        return [], {'error': exc.message}
     if params.get('format') in ('0', '1'):
         queryset = queryset.filter(type=params['format'])
     elif params.get('format') not in (None, ''):
         return [], {'error': 'Неизвестный формат'}
-    if params.get("date_from"):
-        queryset = queryset.filter(start_day__gte=params["date_from"])
-    if params.get("date_to"):
-        queryset = queryset.filter(start_day__lte=params["date_to"])
+    if date_from:
+        queryset = queryset.filter(start_day__gte=date_from)
+    if date_to:
+        queryset = queryset.filter(start_day__lte=date_to)
 
     events = []
     async for event in queryset:
@@ -161,11 +156,7 @@ async def get_feed_data(params):
             continue
         if event.latitude is None or event.longitude is None:
             continue
-        p1, p2 = math.radians(latitude), math.radians(event.latitude)
-        dp = math.radians(event.latitude - latitude)
-        dl = math.radians(event.longitude - longitude)
-        value = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-        distance = 6371.0088 * 2 * math.atan2(math.sqrt(value), math.sqrt(1 - value))
+        distance = distance_km(latitude, longitude, event.latitude, event.longitude)
         if distance <= radius:
             event.distance_km = round(distance, 1)
             event.distance_sort_km = distance

@@ -15,7 +15,7 @@
         <button type="submit" class="btn btn-primary float-right btn-block">Поиск</button>
     </form>
 
-    {% if users_size == 0 %}
+    {% if users_size == 0 and not form.errors %}
         <div class="center-message">
             <h1>Некого добавить в друзья</h1>
         </div>

@@ -21,6 +21,7 @@ from django.utils import timezone
 from django.utils._os import safe_join
 from django.views.decorators.http import require_POST
 
+from fine import validators
 from fine.cache_utils import (
     clear_session_cache_scope,
     invalidate_route_caches,
@@ -368,11 +369,24 @@ async def feed_page(request: HttpRequest):
         params['lon'] = str(preferences.search_longitude)
         params['radius_km'] = str(preferences.search_radius_km)
     events, feed = await queries.get_feed_data(params)
+    label = preferences.search_location_label
     if 'lat' in request.GET and 'error' not in feed:
+        same_point = (feed["lat"], feed["lon"]) == (preferences.search_latitude, preferences.search_longitude)
+        try:
+            label = validators.text(request.GET.get("location_label", label if same_point else ""), 0, 200)
+        except ValidationError:
+            label = ""
         preferences.search_latitude = feed['lat']
         preferences.search_longitude = feed['lon']
         preferences.search_radius_km = feed['radius_km']
-        await preferences.asave(update_fields=['search_latitude', 'search_longitude', 'search_radius_km'])
+        preferences.search_location_label = label
+        await preferences.asave(update_fields=[
+            'search_latitude', 'search_longitude', 'search_radius_km', 'search_location_label',
+        ])
+    if 'error' in feed and preferences.search_latitude is not None:
+        feed.update(lat=preferences.search_latitude, lon=preferences.search_longitude,
+                    radius_km=preferences.search_radius_km)
+    feed["location_label"] = label
     context["events"] = events
     context["feed"] = feed
     return await _async_render(request, "pages/main/feed.html", context)
@@ -693,13 +707,6 @@ async def search_friends(request: HttpRequest):
         return auth_redirect
 
     context = get_context(request, "Поиск друзей", reverse("search_friends"))
-    search_value = request.POST.get("search") if request.method == "POST" else None
-    context["users"], context["users_size"] = await queries.get_search_friends_data(
-        request.user,
-        search_value,
-    )
-    context["form"] = SearchFriends(request.POST or None)
-
     friend_button = request.POST.get("friend_button")
     if friend_button:
         try:
@@ -709,6 +716,14 @@ async def search_friends(request: HttpRequest):
         await _invalidate_cache(*FRIEND_CACHE_ROUTES)
         return await _async_redirect("/search_friends/")
 
+    form = SearchFriends(request.POST if request.method == "POST" else None)
+    context["form"] = form
+    if form.is_bound and not await _async_form_is_valid(form):
+        context.update(users=[], users_size=0)
+    else:
+        context["users"], context["users_size"] = await queries.get_search_friends_data(
+            request.user, form.cleaned_data["search"] if form.is_bound else None,
+        )
     return await _async_render(request, "pages/friends/search_friends.html", context)
 
 

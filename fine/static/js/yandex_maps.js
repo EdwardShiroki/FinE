@@ -113,29 +113,26 @@
         if (error.message === 'empty') return 'Адрес не найден. Уточните запрос или выберите другую точку.';
         return 'Не удалось получить адрес. Проверьте соединение и повторите поиск.';
     }
-    function storedPoint(coords, label) {
-        try {
-            if (label !== undefined) {
-                if (label) localStorage.setItem('fine-feed-point', JSON.stringify({coords, label}));
-                else localStorage.removeItem('fine-feed-point');
-                return '';
-            }
-            const saved = JSON.parse(localStorage.getItem('fine-feed-point') || 'null');
-            return saved?.coords?.every((value, index) => value === coords[index]) ? saved.label : '';
-        } catch (_) { return ''; }
+    async function geocodeFeedAddress(url, query, signal) {
+        const params = new URLSearchParams({address: query});
+        const response = await fetch(url + '?' + params, {signal});
+        const point = await response.json();
+        if (!response.ok) return {error: point.error?.message || 'Не удалось получить адрес.'};
+        return {coords: [point.longitude, point.latitude], label: point.label};
     }
+
     async function mountPicker(options) {
         const byId = id => document.getElementById(id);
         const node = byId(options.map);
         if (!node) return;
         const lat = byId(options.lat), lon = byId(options.lon), address = byId(options.address);
         const form = byId(options.form), search = byId(options.search), locate = byId(options.locate);
-        const status = byId(options.status);
+        const status = byId(options.status), locationLabel = byId(options.locationLabel);
         const feed = options.feed;
         const message = (text, error = false) => { status.textContent = text; status.dataset.error = String(error); };
         const initial = [Number(lon.value), Number(lat.value)];
         const hasPoint = lon.value !== '' && lat.value !== '' && validPoint(initial);
-        let selectedAddress = hasPoint ? (feed ? storedPoint(initial) : address.value.trim()) : '';
+        let selectedAddress = hasPoint ? (feed ? locationLabel.value : address.value.trim()) : '';
         if (feed) address.value = selectedAddress;
         let pending = false;
         form.addEventListener('submit', event => {
@@ -147,80 +144,112 @@
                 message('Нажмите «Найти адрес», чтобы применить введённый адрес.', true);
             }
         });
-        search.disabled = locate.disabled = true;
-        try {
-            const map = await createMap(node, hasPoint ? initial : defaultCenter, hasPoint ? 14 : 10);
-            let pin, sequence = 0, controller;
-            function place(coords, label = '') {
+
+        search.disabled = locate.disabled = !feed;
+        let map, pin, sequence = 0, controller;
+
+        function place(coords, label = '') {
+            lat.value = String(coords[1]);
+            lon.value = String(coords[0]);
+            if (locationLabel) locationLabel.value = [...label].slice(0, 200).join('');
+            if (map) {
                 if (!pin) pin = addMarker(map, coords, label || 'Выбранная точка', {red: !feed, onDragEnd: select});
                 else pin.update(coords, label || 'Выбранная точка');
-                lat.value = String(coords[1]);
-                lon.value = String(coords[0]);
                 focusMap(map, coords, 14);
             }
-            function newRequest() {
-                controller?.abort();
-                controller = new AbortController();
-                pending = true;
-                return {id: ++sequence, signal: controller.signal};
+        }
+
+        function newRequest() {
+            controller?.abort();
+            controller = new AbortController();
+            pending = true;
+            return {id: ++sequence, signal: controller.signal};
+        }
+
+        async function select(coords) {
+            const request = newRequest();
+            address.value = selectedAddress = '';
+            place(coords);
+            if (feed && !map) {
+                pending = false;
+                message('Точка поиска: широта ' + lat.value + '°, долгота ' + lon.value + '°.');
+                return;
             }
-            async function select(coords) {
-                const request = newRequest();
-                address.value = selectedAddress = '';
-                if (feed) storedPoint(coords, '');
-                place(coords);
-                message('Определяю адрес выбранной точки…');
-                try {
-                    const result = await geocode(coords, request.signal);
-                    if (request.id !== sequence) return;
-                    address.value = selectedAddress = result.label;
-                    place(feed ? coords : result.coords, result.label);
-                    if (feed) storedPoint(coords, result.label);
-                    message(feed ? `Точка поиска: ${result.label}` : 'Адрес найден. Можно сохранить мероприятие.');
-                } catch (error) {
-                    if (request.id !== sequence || error.name === 'AbortError') return;
-                    message(errorMessage(error) + (feed ? ' Поиск мероприятий доступен по выбранным координатам.' : ''), true);
-                } finally { if (request.id === sequence) pending = false; }
+            message('Определяю адрес выбранной точки…');
+            try {
+                const result = await geocode(coords, request.signal);
+                if (request.id !== sequence) return;
+                address.value = selectedAddress = result.label;
+                place(feed ? coords : result.coords, result.label);
+                message(feed ? 'Точка поиска: ' + result.label : 'Адрес найден. Можно сохранить мероприятие.');
+            } catch (error) {
+                if (request.id !== sequence || error.name === 'AbortError') return;
+                message(errorMessage(error) + (feed ? ' Поиск мероприятий доступен по выбранным координатам.' : ''), true);
+            } finally { if (request.id === sequence) pending = false; }
+        }
+
+        search.addEventListener('click', async () => {
+            const query = address.value.replace(/^ +| +$/g, '');
+            if (!/^[\p{L}\p{N} .,/()№-]{5,200}$/u.test(query)) {
+                message('Введите адрес длиной 5–200 символов. Допустимы буквы, цифры, пробелы и знаки . , - / ( ) №.', true);
+                return;
             }
-            if (hasPoint) {
-                place(initial, selectedAddress);
-                message(selectedAddress || 'Точка выбрана. Можно переместить метку или найти адрес.');
+            const request = newRequest();
+            message('Ищу адрес…');
+            try {
+                const result = feed
+                    ? await geocodeFeedAddress(form.dataset.geocodeUrl, query, request.signal)
+                    : await geocode(query, request.signal);
+                if (request.id !== sequence) return;
+                if (result.error) {
+                    message(result.error, true);
+                    return;
+                }
+                if (!feed && (['country', 'province', 'area', 'district', 'locality'].includes(result.kind)
+                    || (result.kind === 'house' && result.precision && !['exact', 'number'].includes(result.precision)))) {
+                    throw new Error('ambiguous');
+                }
+                address.value = selectedAddress = result.label;
+                place(result.coords, result.label);
+                message(map ? 'Адрес найден. Проверьте метку на карте.' : 'Адрес найден. Точка поиска выбрана.');
+            } catch (error) {
+                if (request.id === sequence && error.name !== 'AbortError') message(errorMessage(error), true);
+            } finally { if (request.id === sequence) pending = false; }
+        });
+
+        locate.addEventListener('click', () => {
+            if (!navigator.geolocation) { message('Геолокация недоступна.', true); return; }
+            const request = newRequest();
+            message('Определяю местоположение…');
+            navigator.geolocation.getCurrentPosition(position => {
+                if (request.id === sequence) select([position.coords.longitude, position.coords.latitude]);
+            }, () => {
+                if (request.id === sequence) {
+                    pending = false;
+                    message(feed ? 'Геолокация недоступна. Найдите адрес или выберите точку на карте.'
+                        : 'Геолокация недоступна. Выберите точку на карте.', true);
+                }
+            });
+        });
+
+        try {
+            map = await createMap(node, hasPoint ? initial : defaultCenter, hasPoint ? 14 : 10);
+            const current = [Number(lon.value), Number(lat.value)];
+            if (lon.value && lat.value && validPoint(current)) {
+                place(current, selectedAddress);
+                if (!feed) message(selectedAddress || 'Точка выбрана. Можно переместить метку или найти адрес.');
             }
             listen(map, select);
-            search.addEventListener('click', async () => {
-                const query = address.value.trim();
-                if (query.length < 5) { message('Введите полный адрес от 5 символов.', true); return; }
-                const request = newRequest();
-                message('Ищу адрес…');
-                try {
-                    const result = await geocode(query, request.signal);
-                    if (request.id !== sequence) return;
-                    if (['country', 'province', 'area', 'district', 'locality'].includes(result.kind) || (result.kind === 'house' && result.precision && !['exact', 'number'].includes(result.precision))) throw new Error('ambiguous');
-                    address.value = selectedAddress = result.label;
-                    place(result.coords, result.label);
-                    if (feed) storedPoint(result.coords, result.label);
-                    message('Адрес найден. Проверьте метку на карте.');
-                } catch (error) {
-                    if (request.id === sequence && error.name !== 'AbortError') message(errorMessage(error), true);
-                } finally { if (request.id === sequence) pending = false; }
-            });
-            locate.addEventListener('click', () => {
-                if (!navigator.geolocation) { message('Геолокация недоступна.', true); return; }
-                const id = ++sequence;
-                controller?.abort();
-                pending = true;
-                message('Определяю местоположение…');
-                navigator.geolocation.getCurrentPosition(position => {
-                    if (id === sequence) select([position.coords.longitude, position.coords.latitude]);
-                }, () => {
-                    if (id === sequence) { pending = false; message('Геолокация недоступна. Выберите точку на карте.', true); }
-                });
-            });
             search.disabled = locate.disabled = false;
         } catch (error) {
-            message(mapErrorMessage(), true);
+            if (feed) {
+                byId('feed-map-error').hidden = false;
+            } else {
+                message(mapErrorMessage(), true);
+            }
             console.error('Yandex Maps 2.1:', error);
         }
     }
+
     window.FineMaps = {createMap, focusMap, fitMapBounds, addMarker, listen, geocode, validPoint, defaultCenter, mountPicker, errorMessage, mapErrorMessage};
 })();

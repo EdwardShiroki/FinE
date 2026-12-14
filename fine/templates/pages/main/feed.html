@@ -13,14 +13,16 @@
 {% if feed.error %}<p role="alert">{{ feed.error }}</p>{% endif %}
 <p class="form-page__intro">Выберите точку поиска на карте, найдите адрес или используйте геолокацию.</p>
 
-<form method="get" class="feed-filters" id="feed-form">
+<form method="get" class="feed-filters" id="feed-form" data-geocode-url="{% url 'api_feed_geocode' %}">
     <input name="lat" id="feed-lat" type="hidden" value="{{ feed.lat|default_if_none:''|unlocalize }}">
     <input name="lon" id="feed-lon" type="hidden" value="{{ feed.lon|default_if_none:''|unlocalize }}">
+    <input name="location_label" id="feed-location-label" type="hidden" value="{{ feed.location_label }}">
     <div class="map-picker feed-filters__wide">
         <label for="feed-address">Адрес точки поиска</label>
-        <input id="feed-address" class="form-control" type="text" placeholder="Например, Москва, Тверская улица, 1" autocomplete="street-address">
+        <input id="feed-address" class="form-control" type="text" maxlength="200" value="{{ feed.location_label }}" placeholder="Например, Москва, Тверская улица, 1" autocomplete="street-address">
         <div class="map-picker__actions"><button type="button" class="btn btn-outline-primary" id="feed-search-address">Найти адрес</button><button type="button" class="btn btn-outline-secondary" id="feed-use-location">Моё местоположение</button></div>
-        <p id="feed-map-status" class="map-picker__status" role="status">Укажите точку поиска на карте.</p>
+        <p id="feed-map-status" class="map-picker__status" role="status">{% if feed.location_label %}Точка поиска: {{ feed.location_label }}{% elif feed.lat != None %}Точка поиска: широта {{ feed.lat }}°, долгота {{ feed.lon }}°{% else %}Укажите точку поиска на карте.{% endif %}</p>
+        <p id="feed-map-error" class="map-picker__status" data-error="true" role="status" hidden>Не удалось загрузить Яндекс Карты. Точку поиска можно задать по адресу или геолокации.</p>
         <div id="feed-map" class="map-picker__canvas" aria-label="Карта выбора точки поиска"></div>
     </div>
     <label>Радиус, км <input name="radius_km" type="number" min="1" max="100" value="{{ feed.radius_km }}" required></label>
@@ -63,4 +65,4 @@
 {% endfor %}
 </div>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/feed_map.js' %}?v=20261130d"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/feed_map.js' %}?v=20261214"></script>{% endblock %}

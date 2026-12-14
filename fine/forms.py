@@ -14,17 +14,24 @@ TEXT_HELP = 'Разрешены печатные символы Unicode и пе�
 
 
 class FsTextField(forms.CharField):
-    """Strip ordinary edge spaces, without silently accepting forbidden controls."""
+    """Normalize spaces and the line ending used by browser forms."""
+
+    def __init__(self, *args, multiline=False, **kwargs):
+        super().__init__(*args, strip=False, **kwargs)
+        self.multiline = multiline
+
     def to_python(self, value):
-        self.strip = False
-        return super().to_python(value).strip(' ')
+        value = super().to_python(value)
+        if self.multiline:
+            value = value.replace('\r\n', '\n')
+        return value.strip(' ')
 
 
 class RegistrationForm(UserCreationForm):
     """
     Форма регистрации пользователя.
     """
-    email = FsTextField(min_length=6, max_length=254, validators=[validators.email], label='E-mail', widget=forms.EmailInput(), help_text='Обязательно: 6–254 символа, ровно один @, без пробелов. До @: 1–64 латинские буквы, цифры или . _ % + -. Домен: латинские буквы, цифры, дефисы и хотя бы одна точка. Адрес должен быть уникальным без учёта регистра.')
+    email = forms.CharField(strip=False, min_length=6, max_length=254, validators=[validators.email], label='E-mail', widget=forms.EmailInput(), help_text='Обязательно: 6–254 символа, ровно один @, без пробелов. До @: 1–64 латинские буквы, цифры или . _ % + -. Домен: латинские буквы, цифры, дефисы и хотя бы одна точка. Адрес должен быть уникальным без учёта регистра.')
     first_name = FsTextField(max_length=50, validators=[validators.display_name], label='Отображаемое имя', help_text=NAME_HELP)
 
     def __init__(self, *args, **kwargs):
@@ -63,8 +70,7 @@ class RegistrationForm(UserCreationForm):
         return username
 
     def clean_email(self):
-        email = self.cleaned_data['email'].strip(' ')
-        validators.email(email)
+        email = self.cleaned_data['email']
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError('Этот адрес электронной почты уже используется.')
         return email
@@ -75,6 +81,10 @@ class CreateEvent(ModelForm):
     Форма создания мероприятия
     """
 
+    description = FsTextField(
+        label='Описание', max_length=2000, multiline=True, widget=forms.Textarea(),
+        help_text='Обязательно: 20–2000 символов. ' + TEXT_HELP,
+    )
     starts_at = forms.DateTimeField(label='Дата и время начала', help_text='Обязательно. При создании или переносе: не раньше текущего времени + 15 минут и не позже + 365 дней. Время московское. Начавшееся мероприятие нельзя редактировать.', widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'))
     ends_at = forms.DateTimeField(label='Дата и время окончания', help_text='Необязательно. Не раньше начала; если не указано, совпадает с началом. Время московское.', required=False, widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'))
 
@@ -106,11 +116,10 @@ class CreateEvent(ModelForm):
             'longitude': forms.HiddenInput(),
             'cover': ClearableImageInput(),
         }
-        field_classes = {'name': FsTextField, 'description': FsTextField, 'address': FsTextField}
-        labels = {'name': 'Название', 'type': 'Формат', 'address': 'Адрес локации', 'description': 'Описание', 'entertainment_type': 'Категория', 'cover': 'Обложка'}
+        field_classes = {'name': FsTextField, 'address': FsTextField}
+        labels = {'name': 'Название', 'type': 'Формат', 'address': 'Адрес локации', 'entertainment_type': 'Категория', 'cover': 'Обложка'}
         help_texts = {
             'name': 'Обязательно: 3–100 символов. ' + TITLE_HELP,
-            'description': 'Обязательно: 20–2000 символов. ' + TEXT_HELP,
             'type': 'Обязательно: одно значение — «Открытое» или «Закрытое». Для вступления в закрытое мероприятие требуется приглашение.',
             'entertainment_type': 'Обязательно: одна категория — Музыка, Спорт, Образование, Игры, Кино, Искусство или Другое.',
             'address': 'Обязательно: 5–200 символов. Буквы, цифры, пробелы и . , - / ( ) №. Без переносов строк и управляющих символов. Выберите конкретную точку на карте или найдите однозначный адрес; одного города недостаточно. Широта: −90…90°, долгота: −180…180° включительно.',
@@ -129,7 +138,7 @@ class CreateEvent(ModelForm):
         if start and finish:
             if finish < start:
                 self.add_error('ends_at', 'Окончание не может быть раньше начала.')
-            cleaned['start_day'], cleaned['finish_day'] = start.date(), finish.date()
+            cleaned['start_day'], cleaned['finish_day'] = timezone.localdate(start), timezone.localdate(finish)
             cleaned['ends_at'] = finish
         if cleaned.get('latitude') is None or cleaned.get('longitude') is None:
             self.add_error('address', 'Выберите однозначную точку мероприятия на карте.')
@@ -183,8 +192,8 @@ class CreateGroup(forms.Form):
     :param title: Название группы :class:`django.forms.CharField`
     :param description: Описание группы :class:`django.forms.CharField`
     """
-    title = FsTextField(min_length=3, max_length=60, validators=[validators.group_title], label='Название группы', help_text='Обязательно: 3–60 символов. ' + TITLE_HELP + ' Создатель становится владельцем и единственным участником. У одного пользователя — не более 20 групп, включая собственные; в группе — не более 50 участников, включая владельца.')
-    description = FsTextField(max_length=500, required=False, validators=[validators.group_description], widget=forms.Textarea(attrs={'rows': 4}), label='Описание группы', help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
+    title = FsTextField(min_length=3, max_length=60, validators=[validators.group_title], label='Название группы', help_text='Обязательно: 3–60 символов. ' + TITLE_HELP.replace('Нужна хотя бы одна буква или цифра. ', '') + ' Создатель становится владельцем и единственным участником. У одного пользователя — не более 20 групп, включая собственные; в группе — не более 50 участников, включая владельца.')
+    description = FsTextField(max_length=500, required=False, multiline=True, validators=[validators.group_description], widget=forms.Textarea(attrs={'rows': 4}), label='Описание группы', help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
 
 class CreateReportForm(forms.Form):
     """
@@ -193,7 +202,7 @@ class CreateReportForm(forms.Form):
     target_type = forms.ChoiceField(choices=Report.TargetType.choices, label='Тип объекта', help_text='Обязательно: мероприятие или пользователь. Жалоба на себя недоступна.')
     target_id = forms.IntegerField(min_value=1, label='ID объекта', help_text='Обязательно: ID существующего пользователя или доступного, не удалённого мероприятия из адресной строки его страницы.')
     category = forms.ChoiceField(choices=Report.Category.choices, label='Категория жалобы', help_text='Обязательно: одна категория — спам, оскорбительный контент, мошенничество, нарушение правил или другое.')
-    report_text = FsTextField(min_length=20, max_length=1000, validators=[validators.comment], widget=forms.Textarea(attrs={'rows': 5}), label='Комментарий', help_text='Обязательно: 20–1000 символов. ' + TEXT_HELP)
+    report_text = FsTextField(min_length=20, max_length=1000, multiline=True, validators=[validators.comment], widget=forms.Textarea(attrs={'rows': 5}), label='Комментарий', help_text='Обязательно: 20–1000 символов. ' + TEXT_HELP)
 
     def __init__(self, *args, user=None, **kwargs):
         self.user = user
@@ -216,12 +225,12 @@ class VerifyReportForm(forms.Form):
     """
     Формя для ответа на репорт
     """
-    answer_text = FsTextField(max_length=500, required=False, validators=[validators.moderator_comment], label="Напишите ответ на жалобу пользователя", help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
+    answer_text = FsTextField(max_length=500, required=False, multiline=True, validators=[validators.moderator_comment], label="Напишите ответ на жалобу пользователя", help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
 
 
 class ModerationDecisionForm(forms.Form):
     action = forms.ChoiceField(label='Решение', help_text='Отклонение не изменяет объект жалобы. Удаление или блокировка требуют отдельного подтверждения.')
-    comment = FsTextField(required=False, max_length=500, validators=[validators.moderator_comment], widget=forms.Textarea(attrs={'rows': 4}), label='Комментарий модератора', help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
+    comment = FsTextField(required=False, max_length=500, multiline=True, validators=[validators.moderator_comment], widget=forms.Textarea(attrs={'rows': 4}), label='Комментарий модератора', help_text='Необязательно: 0–500 символов. ' + TEXT_HELP)
     confirmed = forms.BooleanField(required=False, label='Подтверждаю удаление мероприятия или блокировку пользователя', help_text='Удаление скроет мероприятие и уведомит участников и организатора. Блокировка завершит все сеансы пользователя, но сохранит его данные.')
 
     def __init__(self, *args, report, **kwargs):

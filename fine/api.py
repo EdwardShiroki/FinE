@@ -1,12 +1,13 @@
 import json
-import math
 from datetime import timedelta
 from functools import wraps
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import authenticate, login, logout
 from django.core.cache import cache
 from django.core.exceptions import ValidationError, PermissionDenied
 from fine import validators
+from fine.cache_utils import invalidate_route_caches
 from fine.throttle import allow
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
@@ -14,7 +15,7 @@ from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.urls import reverse
-from django.utils.dateparse import parse_date, parse_datetime
+from django.utils.dateparse import parse_datetime
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods
 
@@ -107,50 +108,34 @@ def event_dto(event, viewer=None, distance_km=None):
     }
 
 
-def haversine(lat1, lon1, lat2, lon2):
-    radius = 6371.0088
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
-    value = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return radius * 2 * math.atan2(math.sqrt(value), math.sqrt(1 - value))
-
-
 @require_http_methods(["POST"])
 def register_api(request):
     try:
         data = payload(request)
     except ValueError as exc:
         return error(str(exc))
-    username = str(data.get("username", "")).strip()
-    display_name = str(data.get("display_name", "")).strip()
-    email = str(data.get("email", "")).strip()
-    password = str(data.get("password", ""))
-    repeated = str(data.get("password_repeat", ""))
     fields = {}
-    for key, value, validator in [('username', username, validators.username), ('display_name', display_name, validators.display_name), ('email', email, validators.email), ('password', password, validators.password)]:
+    cleaned = {}
+    for key, validator in (("username", validators.username), ("display_name", validators.display_name),
+                           ("email", validators.email), ("password", validators.password)):
         try:
-            validator(value)
+            cleaned[key] = validator(data.get(key, ""))
         except ValidationError as exc:
             fields[key] = '; '.join(exc.messages)
-    if not 3 <= len(username) <= 30:
-        fields["username"] = "От 3 до 30 символов"
-    if not 1 <= len(display_name) <= 100:
-        fields["display_name"] = "От 1 до 100 символов"
-    if "@" not in email or len(email) > 254:
-        fields["email"] = "Некорректный адрес"
-    if len(password) < 8:
-        fields["password"] = "Минимум 8 символов"
-    if password != repeated:
+    if "password" in cleaned and cleaned["password"] != data.get("password_repeat"):
         fields["password_repeat"] = "Пароли не совпадают"
-    if User.objects.filter(username__iexact=username).exists():
+    if "username" in cleaned and User.objects.filter(username__iexact=cleaned["username"]).exists():
         fields["username"] = "Имя уже занято"
-    if User.objects.filter(email__iexact=email).exists():
+    if "email" in cleaned and User.objects.filter(email__iexact=cleaned["email"]).exists():
         fields["email"] = "Адрес уже используется"
     if fields:
         return error("Исправьте поля формы", 400, fields=fields)
     try:
         with transaction.atomic():
-            user = User.objects.create_user(username=username, email=email, password=password, first_name=display_name)
+            user = User.objects.create_user(
+                username=cleaned["username"], email=cleaned["email"],
+                password=cleaned["password"], first_name=cleaned["display_name"],
+            )
     except IntegrityError:
         return error('Имя пользователя или адрес уже используется', 409)
     return JsonResponse({"user": user_dto(user)}, status=201)
@@ -200,12 +185,11 @@ def logout_api(request):
 def profile_me_api(request):
     if request.method == "PATCH":
         try:
-            name = str(payload(request).get("display_name", "")).strip()
+            name = validators.display_name(payload(request).get("display_name", ""))
         except ValueError as exc:
             return error(str(exc))
-        validators.display_name(name)
-        if not 1 <= len(name) <= 50:
-            return error("Отображаемое имя должно содержать 1–100 символов", fields={"display_name": "Недопустимая длина"})
+        except ValidationError as exc:
+            return error("Исправьте поля формы", fields={"display_name": "; ".join(exc.messages)})
         request.user.first_name, request.user.last_name = name, ""
         request.user.save(update_fields=["first_name", "last_name"])
     return JsonResponse(user_dto(request.user))
@@ -213,7 +197,19 @@ def profile_me_api(request):
 
 @require_http_methods(["GET"])
 @api_login_required
+def feed_geocode_api(request):
+    from fine.services.geocoding import resolve_address
+
+    address = validators.address(request.GET.get("address", ""))
+    point = resolve_address(address)
+    return JsonResponse({**point, "label": point.get("label") or address})
+
+
+@require_http_methods(["GET"])
+@api_login_required
 def feed_api(request):
+    from fine.services.geocoding import distance_km
+
     try:
         lat, lon = float(request.GET["lat"]), float(request.GET["lon"])
         radius = int(request.GET.get("radius_km", 10))
@@ -229,20 +225,11 @@ def feed_api(request):
         events = events.filter(entertainment_type=category)
     if event_format in {"0", "1"}:
         events = events.filter(type=event_format)
-    try:
-        date_from, date_to = parse_date(request.GET.get("date_from", "")), parse_date(request.GET.get("date_to", ""))
-    except ValueError:
-        return error('Некорректная дата')
-    if any(request.GET.get(key) and value is None for key, value in [('date_from', date_from), ('date_to', date_to)]):
-        return error('Некорректная дата')
+    date_from, date_to = validators.feed_dates(request.GET.get("date_from"), request.GET.get("date_to"))
     if date_from:
         events = events.filter(start_day__gte=date_from)
     if date_to:
         events = events.filter(start_day__lte=date_to)
-    if date_from and date_to and (date_to < date_from or (date_to - date_from).days > 365):
-        return error("Диапазон дат должен быть от 0 до 365 дней")
-    if category not in (None, '') and category not in {str(v) for v in range(7)}:
-        return error("Неизвестная категория")
     if event_format not in (None, '', '0', '1'):
         return error("Неизвестный формат")
     located = []
@@ -251,7 +238,7 @@ def feed_api(request):
             continue
         if event.latitude is None or event.longitude is None:
             continue
-        distance = haversine(lat, lon, event.latitude, event.longitude)
+        distance = distance_km(lat, lon, event.latitude, event.longitude)
         if distance <= radius:
             located.append((event, distance))
     sort = request.GET.get("sort", "date")
@@ -270,19 +257,26 @@ def _event_input(data, existing=None):
     required = ["name", "description", "category", "format", "address", "latitude", "longitude", "starts_at"]
     if existing is None and any(data.get(key) in (None, "") for key in required):
         raise ValueError("Заполните все обязательные поля")
-    starts = parse_datetime(str(data.get("starts_at", ""))) if "starts_at" in data else existing.starts_at
-    ends = parse_datetime(str(data.get("ends_at", ""))) if "ends_at" in data else (existing.ends_at if existing else starts)
-    if not starts or not ends or ends < starts:
+    previous_start = existing.effective_starts_at if existing else None
+    starts = parse_datetime(str(data["starts_at"])) if "starts_at" in data else previous_start
+    ends = starts
+    if "ends_at" in data:
+        ends = parse_datetime(str(data["ends_at"]))
+    elif existing and existing.ends_at and existing.ends_at != previous_start:
+        ends = existing.ends_at
+    if not starts or not ends:
         raise ValueError("Время окончания должно быть позже начала")
     now = timezone.now()
     if timezone.is_naive(starts) or timezone.is_naive(ends):
         raise ValueError("Укажите часовой пояс даты и времени")
-    if (existing is None or starts != existing.starts_at) and (starts < now + timedelta(minutes=15) or starts > now + timedelta(days=365)):
+    if ends < starts:
+        raise ValueError("Время окончания не может быть раньше начала")
+    if starts != previous_start and not now + timedelta(minutes=15) <= starts <= now + timedelta(days=365):
         raise ValueError("Начало должно быть через 15 минут – 365 дней")
     result = dict(data)
     for key, validator in [('name', validators.title), ('description', validators.description), ('address', validators.address)]:
         if key in data:
-            validator(data[key])
+            result[key] = validator(data[key])
     for key, allowed in [('category', range(7)), ('format', (0, 1))]:
         if key in data and str(data[key]) not in {str(v) for v in allowed}:
             raise ValueError("Недопустимая категория или формат")
@@ -290,7 +284,7 @@ def _event_input(data, existing=None):
         if key in data and (isinstance(data[key], bool) or not -limit <= float(data[key]) <= limit):
             raise ValueError("Координаты вне допустимого диапазона")
     from fine.services.geocoding import validate_event_location
-    validate_event_location(data.get('address', existing.address if existing else ''),
+    validate_event_location(result.get('address', existing.address if existing else ''),
                             float(data.get('latitude', existing.latitude if existing else 0)),
                             float(data.get('longitude', existing.longitude if existing else 0)), existing)
     result["starts_at"], result["ends_at"] = starts, ends
@@ -304,11 +298,11 @@ def events_api(request):
         data = _event_input(payload(request))
         with transaction.atomic():
             event = Event.objects.create(
-                name=str(data["name"]).strip(), description=str(data["description"]).strip(),
-                entertainment_type=int(data["category"]), type=int(data["format"]), address=str(data["address"]).strip(),
+                name=data["name"], description=data["description"],
+                entertainment_type=int(data["category"]), type=int(data["format"]), address=data["address"],
                 latitude=float(data["latitude"]), longitude=float(data["longitude"]),
-                starts_at=data["starts_at"], ends_at=data["ends_at"], start_day=data["starts_at"].date(),
-                finish_day=data["ends_at"].date(), author=request.user,
+                starts_at=data["starts_at"], ends_at=data["ends_at"], start_day=timezone.localdate(data["starts_at"]),
+                finish_day=timezone.localdate(data["ends_at"]), author=request.user,
             )
             EventParticipation.objects.create(event=event, user=request.user, status=EventParticipation.Status.ORGANIZER)
     except (KeyError, TypeError, ValueError, ValidationError) as exc:
@@ -344,7 +338,7 @@ def event_api(request, event_id):
                 if source in data:
                     changes[target] = data[source]
             changes.update(starts_at=data['starts_at'], ends_at=data['ends_at'],
-                           start_day=data['starts_at'].date(), finish_day=data['ends_at'].date())
+                           start_day=timezone.localdate(data['starts_at']), finish_day=timezone.localdate(data['ends_at']))
             event = update_event(request.user, event_id, changes, expected_version)
         except EventUpdateError as exc:
             return error('; '.join(exc.messages), exc.status, exc.code)
@@ -360,7 +354,7 @@ def event_api(request, event_id):
     response = _participation_action(request, event_id, 'delete', confirmed=True)
     if response is not None:
         return response
-    return JsonResponse({}, status=204)
+    return HttpResponse(status=204)
 
 
 def _participation_action(request, event_id, action, confirmed=False):
@@ -421,10 +415,7 @@ def redeem_event_invitation_api(request):
 @require_http_methods(["GET"])
 @api_login_required
 def users_search_api(request):
-    query = request.GET.get("q", "").strip()
-    validators.user_search(query)
-    if not 2 <= len(query) <= 30:
-        return error("Строка поиска должна содержать 2–30 символов")
+    query = validators.user_search(request.GET.get("q", ""))
     users = User.objects.filter(Q(username__icontains=query) | Q(first_name__icontains=query)).exclude(id=request.user.id).order_by("username")[:20]
     return JsonResponse({"items": [user_dto(user) for user in users]})
 
@@ -443,6 +434,7 @@ def friend_requests_api(request):
         relation = send_friend_request(request.user, target.pk)
     except (IntegrityError, ValidationError):
         return error("Запрос или дружба уже существует. Примите входящий запрос отдельно.", 409, "already_exists")
+    async_to_sync(invalidate_route_caches)(extra_namespaces=("friends",))
     return JsonResponse({"id": relation.id, "user": user_dto(target), "status": "PENDING"}, status=201)
 
 
@@ -456,6 +448,7 @@ def accept_friend_request(request, request_id):
         return error('Запрос не найден', 404, 'not_found')
     except PermissionDenied as exc:
         return error(str(exc), 409, 'friend_limit')
+    async_to_sync(invalidate_route_caches)(extra_namespaces=("friends",))
     return JsonResponse({"user": user_dto(friend), "status": "FRIEND"})
 
 
@@ -468,17 +461,14 @@ def groups_api(request):
         return JsonResponse({"items": [{"id": g.id, "title": g.title, "owner_id": g.founder_id, 'participant_count': g.members.exclude(pk=g.founder_id).count()+1, 'role': 'OWNER' if g.founder_id == request.user.pk else 'MEMBER'} for g in groups]})
     try:
         data = payload(request)
-        title = str(data.get("title", "")).strip()
+        title = validators.group_title(data.get("title", ""))
+        description = validators.group_description(data.get("description", ""))
     except ValueError as exc:
         return error(str(exc))
-    validators.group_title(title)
-    validators.group_description(data.get('description', ''))
-    if not 3 <= len(title) <= 60:
-        return error("Название должно содержать 3–60 символов")
     User.objects.select_for_update().get(pk=request.user.pk)
     if UserGroups.objects.filter(Q(founder=request.user) | Q(members=request.user), deleted_at__isnull=True).distinct().count() >= 20:
         return error("Достигнут лимит 20 групп", 409, "group_limit")
-    group = UserGroups.objects.create(title=title, description=str(data.get("description", ""))[:1000], founder=request.user)
+    group = UserGroups.objects.create(title=title, description=description, founder=request.user)
     return JsonResponse({"id": group.id, "title": group.title, "owner_id": group.founder_id}, status=201)
 
 
@@ -540,13 +530,14 @@ def notification_read_api(request, notification_id):
 def reports_api(request):
     try:
         data = payload(request)
-        target_type, target_id = data.get("target_type"), int(data.get("target_id"))
-        comment = str(data.get("comment", "")).strip()
-    except (ValueError, TypeError):
+        target_type, target_id = data.get("target_type"), data.get("target_id")
+        if isinstance(target_id, str) and target_id.isascii() and target_id.isdecimal():
+            target_id = int(target_id)
+        if type(target_id) is not int or target_id <= 0:
+            raise ValueError("Некорректный идентификатор объекта")
+        comment = validators.comment(data.get("comment", ""))
+    except ValueError:
         return error("Некорректные данные жалобы")
-    if not 20 <= len(comment) <= 1000:
-        return error("Комментарий должен содержать 20–1000 символов")
-    validators.comment(comment)
     if data.get('category') not in Report.Category.values:
         return error("Неизвестная категория жалобы")
     kwargs = {"author": request.user, "target_type": target_type, "category": data['category'], "report_text": comment}
